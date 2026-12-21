@@ -4,13 +4,14 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::store::{RATES, SIZES, Shared};
+use crate::store::{self, AIR, RATES, SIZES, Shared, Start};
 use gh0st_app::prelude::*;
 use gh0st_app::cycle;
 
 pub struct SettingsPage {
     st: Shared,
     list: List,
+    gyro: bool,
 }
 
 impl SettingsPage {
@@ -18,6 +19,7 @@ impl SettingsPage {
         SettingsPage {
             st,
             list: List::stopping(),
+            gyro: store::has_gyro(),
         }
     }
 }
@@ -38,8 +40,11 @@ impl Page for SettingsPage {
          weak Wi-Fi.\n\n\
          Picture: Fill crops the sides of a picture wider than the screen; Whole shows \
          it all with bars.\n\n\
-         Start in: whether keys start as a keyboard or a mouse. Fn+Space switches in a \
-         stream."
+         Start in: whether the keys start as a keyboard, a mouse or the air mouse. \
+         Fn+Space switches in a stream.\n\n\
+         Air mouse: how far the pointer goes as you turn the CardputerZero. Off leaves \
+         it out of Fn+Space. It needs the gyro of the standard CardputerZero; the Lite \
+         has none."
     }
 
     fn key(&mut self, key: Key, cx: &mut Cx) {
@@ -57,7 +62,11 @@ impl Page for SettingsPage {
             3 => s.fill = !s.fill,
             4 => s.sound = !s.sound,
             5 => s.pc_sound = !s.pc_sound,
-            6 => s.mouse = !s.mouse,
+            6 => {
+                let i = Start::ALL.iter().position(|&m| m == s.start).unwrap_or(0);
+                s.start = Start::ALL[cycle(i, d, Start::ALL.len())];
+            }
+            7 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
             _ => return,
         }
         s.save(cx);
@@ -77,7 +86,8 @@ impl Page for SettingsPage {
                 Row::choice("Picture", if s.fill { "Fill" } else { "Whole" }).icon("images"),
                 Row::toggle("Sound", s.sound).icon("volume-2"),
                 Row::toggle("Sound on the PC too", s.pc_sound).icon("laptop"),
-                Row::choice("Start in", if s.mouse { "Mouse" } else { "Keyboard" }).icon("keyboard"),
+                Row::choice("Start in", s.start.text()).icon("keyboard"),
+                Row::choice("Air mouse", if self.gyro { AIR[s.air].1 } else { "No gyro" }).icon("mouse-pointer-2"),
             ],
         );
     }

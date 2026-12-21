@@ -14,14 +14,14 @@
 //! r CODE CHAR   repeated while held
 //! u CODE        released
 //! x             let go of every key and button
-//! mode          keyboard <-> mouse
+//! mode          keyboard -> mouse -> air mouse (if on) -> keyboard
 //! show 1|0      draw the stream on the panel, or stop while the app draws
 //! ```
 //
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::store::{self, SIZES, RATES, Shared};
+use crate::store::{self, AIR, SIZES, RATES, Shared};
 use gh0st_app::prelude::*;
 use gh0st_app::{KeyState, RawKey};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -179,10 +179,13 @@ impl Page for Stream {
         "Esc ends the stream.\n\n\
          Keyboard: every key goes to the PC, held as long as you hold it. Fn+Esc \
          sends Esc. Fn and F Z X C are the arrows, Fn and 1 to 0 are F1 to F10.\n\n\
-         Mouse: F Z X C or the arrows move the pointer while held, faster with Shift. \
-         Space or Enter is the left button (hold it to drag), Bksp the right one, \
-         P the middle one. R and V scroll.\n\n\
-         Fn+Space switches between keyboard and mouse."
+         Mouse: the arrows (Fn and F Z X C), or F Z X C alone, move the pointer while \
+         held, faster with Shift. Space or Enter is the left button (hold it to drag), \
+         Bksp the right one, P the middle one. R and V scroll.\n\n\
+         Air mouse: turn the CardputerZero to move the pointer, as you'd point a \
+         remote. Hold D to keep the pointer still while you turn back. The buttons \
+         and keys are the mouse's. It needs the standard CardputerZero's gyro.\n\n\
+         Fn+Space switches: keyboard, mouse, air mouse."
     }
 
     // The whole screen, no menu: every key but Esc goes to the PC.
@@ -200,7 +203,7 @@ impl Page for Stream {
 
     fn commands(&self, c: &mut Commands) {
         c.group("Stream");
-        c.add(Command::action(MODE, "Switch keyboard and mouse").keys("Fn+Space").keys_only());
+        c.add(Command::action(MODE, "Keyboard, mouse or air mouse").keys("Fn+Space").keys_only());
     }
 
     fn start(&mut self, cx: &mut Cx) {
@@ -235,7 +238,9 @@ impl Page for Stream {
             "--pc-sound".into(),
             if s.pc_sound { "1" } else { "0" }.into(),
             "--mode".into(),
-            if s.mouse { "mouse" } else { "keyboard" }.into(),
+            s.start.word().into(),
+            "--air".into(),
+            AIR[s.air].0.into(),
             "--keys-fd".into(),
             theirs.as_raw_fd().to_string(),
         ];

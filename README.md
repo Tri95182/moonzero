@@ -9,11 +9,11 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.1.0, GPL-3.0-or-later, by Tri Nguyen.
+0.2.0, GPL-3.0-or-later, by Tri Nguyen.
 
-> **Status:** written and tested on a PC against a pretend host
-> (`tests/mock_host.py`) and in the SDK's simulator. Not yet run on a real
-> CardputerZero with a real Sunshine PC.
+> **Status:** streams a PC's desktop from Sunshine on a real
+> CardputerZero, with the keyboard. The air mouse is new in 0.2.0 and
+> tested on a PC against a pretend gyro, not yet on the device.
 
 ## What you need
 
@@ -45,7 +45,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.1.0_arm64.deb
+sudo apt install ./moonzero_0.2.0_arm64.deb
 ```
 
 ## Build
@@ -72,7 +72,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.1.0_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.2.0_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -107,19 +107,34 @@ key held down stays held, as for walking in a game:
 | Keys | What they do |
 |---|---|
 | Esc | Ends the stream |
-| Fn+Space | Switches between keyboard and mouse |
+| Fn+Space | Switches: keyboard, mouse, air mouse |
 | Fn+H | Help; any key afterwards goes back to the stream |
 | **Keyboard mode** | Every key goes to the PC, held as long as you hold it |
 | Fn+Esc | Esc on the PC |
 | Fn+F Z X C | The arrows |
 | Fn+1 to 0, O, P | F1 to F12 |
 | **Mouse mode** | |
-| F Z X C, or the arrows | Move the pointer while held, speeding up; faster with Shift |
+| The arrows (Fn+F Z X C), or F Z X C alone | Move the pointer while held, speeding up; faster with Shift |
 | Space or Enter | The left button; hold it to drag |
 | Bksp | The right button |
 | P | The middle button |
 | R, V | Scroll up, down |
 | Ctrl, Alt, Tab, Fn+Esc, F keys | Still go to the PC, for Ctrl+click and the like |
+| **Air mouse mode** | The keys of mouse mode, and: |
+| Turning the CardputerZero | Moves the pointer, as you'd point a TV remote: turn left or right, tip up or down |
+| D, held | Keeps the pointer still while you turn back, as you'd lift a mouse |
+
+The air mouse reads the gyro of the standard CardputerZero (the Lite has
+none, and Fn+Space skips it there). It works however you hold the device,
+flat or upright: left is left. Keep it still for a moment after switching
+to it, while it learns the gyro's resting point. To check the gyro, run
+this in a terminal on the CardputerZero and turn it about:
+
+```sh
+/usr/share/APPLaunch/bin/moonzero-gs gyro
+```
+
+It prints where the pointer would go: left, right, up or down.
 
 Hold Esc for 3 seconds to close moonzero, as any app.
 
@@ -133,7 +148,8 @@ Hold Esc for 3 seconds to close moonzero, as any app.
 | Picture | Fill | Fill crops the sides of a wide picture; Whole shows it all with bars |
 | Sound | On | |
 | Sound on the PC too | Off | |
-| Start in | Keyboard | Fn+Space switches in a stream |
+| Start in | Keyboard | Keyboard, mouse or air mouse. Fn+Space switches in a stream |
+| Air mouse | Normal | How far the pointer goes as you turn: Slow, Normal, Fast. Off leaves it out of Fn+Space |
 
 ## What moonzero keeps, and sends
 
@@ -146,7 +162,7 @@ Hold Esc for 3 seconds to close moonzero, as any app.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.1.0
+## Limits of 0.2.0
 
 - Software H.264 decoding on the CPU; no hardware decoder yet.
 - No gamepad mode, no finding PCs on the network by themselves (add them by
@@ -162,8 +178,10 @@ src/app/      moonzero, in Rust: the pages (PCs, pairing, apps, stream,
               settings)
 src/gs/       moonzero-gs, in C++: GameStream HTTP with certificate
               pinning, pairing, the stream, H.264 to the panel, Opus to
-              PulseAudio, keys to keyboard and mouse events
-tests/        a pretend GameStream host, a decoding test, a key test
+              PulseAudio, keys to keyboard and mouse events, the gyro
+              to the air mouse
+tests/        a pretend GameStream host, a decoding test, a key test,
+              an air mouse test
 scripts/      the Docker build, which GitHub runs too
 tools/        install.sh, the one-line install for the CardputerZero
 .github/      the GitHub build and release
@@ -187,6 +205,7 @@ build/moonzero-gs apps --host 127.0.0.1
 tests/run-mock-test.sh                            # all of the above, checked
 tests/run-decode-test.sh                          # H.264 to the panel, as PNGs
 tests/run-input-test.sh                           # keys to the PC
+tests/run-gyro-test.sh                            # the air mouse, on a pretend gyro
 TARGET=host ./build.sh                            # the app too, for this PC
 build/moonzero --sim frames < keys.txt            # each frame as a PNG
 ```

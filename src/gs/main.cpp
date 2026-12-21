@@ -8,7 +8,10 @@
 //   moonzero-gs forget --host ADDR          forget the PC's certificate
 //   moonzero-gs stream --host ADDR --app ID [--size WxH] [--fps N]
 //                      [--bitrate KBPS] [--fit fill|whole] [--sound 1|0]
-//                      [--pc-sound 1|0] [--mode keyboard|mouse] [--keys-fd N]
+//                      [--pc-sound 1|0] [--mode keyboard|mouse|air]
+//                      [--air off|slow|normal|fast] [--keys-fd N]
+//   moonzero-gs gyro [--seconds N]         in a terminal: is there a gyro, and
+//                                          which way the air mouse goes
 //
 // It answers in lines on stdout that start with "mz ", which the app
 // reads; everything else it prints is a log line. It runs as the app's
@@ -17,6 +20,7 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gamestream.hpp"
+#include "gyro.hpp"
 #include "stream.hpp"
 #include "util.hpp"
 
@@ -25,6 +29,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <poll.h>
 #include <string>
 #include <sys/stat.h>
 
@@ -38,7 +43,9 @@ int usage() {
             "  pair:   --pin NNNN\n"
             "  stream: --app ID [--size 640x360] [--fps 30] [--bitrate KBPS]\n"
             "          [--fit fill|whole] [--sound 1|0] [--pc-sound 1|0]\n"
-            "          [--mode keyboard|mouse] [--keys-fd N]\n");
+            "          [--mode keyboard|mouse|air] [--air off|slow|normal|fast]\n"
+            "          [--keys-fd N]\n"
+            "       moonzero-gs gyro [--seconds 20]\n");
     return 2;
 }
 
@@ -165,6 +172,52 @@ int cmd_quit(Host &host) {
     return 0;
 }
 
+// For a terminal on the CardputerZero: finds the gyro and shows where the
+// air mouse would move the pointer as the device turns.
+int cmd_gyro(int seconds) {
+    Gyro g;
+    if (!g.open()) {
+        printf("No gyro under /sys/bus/iio/devices. The CardputerZero Lite has none.\n");
+        return 1;
+    }
+    printf("Gyro: %s (%s)\n", g.name().c_str(), g.dir().c_str());
+    printf("Hold it still for a moment, then turn it left, right, up and down.\n");
+    printf("Ctrl+C stops.\n");
+    AirMath m;
+    m.set_speed(2);
+    m.restart();
+    int64_t start = now_ms(), last = start, next_line = start + 100;
+    int ticks = 0, sx = 0, sy = 0;
+    while (now_ms() - start < static_cast<int64_t>(seconds) * 1000) {
+        double w[3], a[3];
+        if (ticks++ % 8 == 0 && g.read_accel(a)) m.gravity(a);
+        if (!g.read_turn(w)) {
+            printf("The gyro stopped answering.\n");
+            return 1;
+        }
+        int64_t now = now_ms();
+        m.step(w, static_cast<double>(now - last) / 1000, false, sx, sy);
+        last = now;
+        if (now >= next_line) {
+            const double *u = m.up();
+            printf("pointer %+5d %+5d %-5s %-4s  turn x %+.2f y %+.2f z %+.2f  up x %+.2f y %+.2f z %+.2f%s\n",
+                   sx, sy, sx < -2 ? "left" : sx > 2 ? "right" : "", sy < -2 ? "up" : sy > 2 ? "down" : "",
+                   w[0], w[1], w[2], u[0], u[1], u[2], m.calibrated() ? "" : "  (hold still)");
+            sx = sy = 0;
+            next_line += 100;
+        }
+        poll(nullptr, 0, 12);
+    }
+    return 0;
+}
+
+int air_speed(const std::string &s) {
+    if (s == "off") return 0;
+    if (s == "slow") return 1;
+    if (s == "fast") return 3;
+    return 2;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -181,6 +234,7 @@ int main(int argc, char **argv) {
         if (a.rfind("--", 0) != 0 || i + 1 >= argc) return usage();
         opt[a.substr(2)] = argv[++i];
     }
+    if (cmd == "gyro") return cmd_gyro(opt.count("seconds") ? std::max(1, atoi(opt["seconds"].c_str())) : 20);
     auto addr = parse_address(opt["host"]);
     if (!addr) {
         say("error", "That isn't an address: use the PC's IP address or name");
@@ -209,7 +263,10 @@ int main(int argc, char **argv) {
         o.fit = opt["fit"] == "whole" ? Fit::Whole : Fit::Fill;
         o.sound = opt.count("sound") ? opt["sound"] != "0" : true;
         o.pc_sound = opt["pc-sound"] == "1";
-        o.mode = opt["mode"] == "mouse" ? Input::Mode::Mouse : Input::Mode::Keyboard;
+        o.mode = opt["mode"] == "mouse" ? Input::Mode::Mouse
+                 : opt["mode"] == "air" ? Input::Mode::Air
+                                        : Input::Mode::Keyboard;
+        o.air = air_speed(opt["air"]);
         o.keys_fd = opt.count("keys-fd") ? atoi(opt["keys-fd"].c_str()) : -1;
         if (opt.count("fb-file")) {
             o.fb_file = opt["fb-file"];

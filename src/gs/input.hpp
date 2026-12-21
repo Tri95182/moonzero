@@ -6,20 +6,28 @@
 // types (the SDK applies Shift and the Sym layer). So a held key stays held
 // on the PC, as on a real keyboard, and a held button drags.
 //
+// Three modes, in turn with Fn+Space: the keyboard; the mouse, moved by
+// keys; and the air mouse, moved by turning the device (gyro.hpp), with
+// the mouse's keys for the buttons.
+//
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 
 namespace mz {
 
 class Input {
 public:
-    enum class Mode { Keyboard, Mouse };
+    enum class Mode { Keyboard, Mouse, Air };
 
-    explicit Input(Mode m) : mode_(m) {}
+    // air: whether there is an air mouse. hold: called with true while D
+    // holds the air mouse's pointer still, and false when it lets go.
+    explicit Input(Mode m, bool air = false, std::function<void(bool)> hold = {})
+        : mode_(m == Mode::Air && !air ? Mode::Mouse : m), air_(air), hold_(std::move(hold)) {}
 
     void press(uint16_t code, uint32_t ch, int64_t now);
     void repeat(uint16_t code, uint32_t ch);
@@ -27,9 +35,12 @@ public:
     // Lets go of every key and button the PC holds: before Help, on a mode
     // switch, and when the stream ends.
     void release_all();
+    // Keyboard, mouse, air mouse (if there is one), keyboard.
     Mode toggle();
     Mode mode() const { return mode_; }
-    const char *label() const { return mode_ == Mode::Keyboard ? "KEYBOARD" : "MOUSE"; }
+    const char *label() const {
+        return mode_ == Mode::Keyboard ? "KEYBOARD" : mode_ == Mode::Mouse ? "MOUSE" : "AIR MOUSE";
+    }
 
     // The pointer moves while a direction is held: when to call tick()
     // next, on the monotonic clock in ms, or -1 when nothing moves.
@@ -54,7 +65,12 @@ private:
     uint8_t modifiers() const;
     bool shift_held() const;
 
+    void set_hold(bool on);
+
     Mode mode_;
+    bool air_;
+    std::function<void(bool)> hold_;
+    bool holding_ = false; // D holds the air mouse's pointer still
     std::map<uint16_t, Held> held_;   // keys down on the PC, by our code
     std::map<uint16_t, int> buttons_; // mouse buttons down, by our code
     // Directions held, by code: -1 left/up, 1 right/down.

@@ -201,6 +201,47 @@ pub const SIZES: [(u32, u32, &str); 4] = [
 /// Bitrates in kbps; 0 is automatic.
 pub const RATES: [u32; 6] = [0, 500, 1000, 2000, 4000, 8000];
 
+/// What the keys are when a stream starts. Fn+Space goes through them.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Start {
+    Keyboard,
+    Mouse,
+    Air,
+}
+
+impl Start {
+    pub const ALL: [Start; 3] = [Start::Keyboard, Start::Mouse, Start::Air];
+
+    /// The helper's word, and the settings file's.
+    pub fn word(self) -> &'static str {
+        match self {
+            Start::Keyboard => "keyboard",
+            Start::Mouse => "mouse",
+            Start::Air => "air",
+        }
+    }
+
+    pub fn text(self) -> &'static str {
+        match self {
+            Start::Keyboard => "Keyboard",
+            Start::Mouse => "Mouse",
+            Start::Air => "Air mouse",
+        }
+    }
+}
+
+/// The air mouse's speeds: the helper's word, and what the user sees.
+pub const AIR: [(&str, &str); 4] = [("off", "Off"), ("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")];
+
+/// Whether this CardputerZero has a gyro, for the air mouse. Linux shows
+/// it as IIO files that anyone may read; the Lite has none.
+pub fn has_gyro() -> bool {
+    let root = std::env::var_os("MOONZERO_IIO").unwrap_or_else(|| "/sys/bus/iio/devices".into());
+    std::fs::read_dir(root)
+        .map(|d| d.flatten().any(|e| e.path().join("in_anglvel_x_raw").exists()))
+        .unwrap_or(false)
+}
+
 /// Kept in the shared settings file, under "moonzero.".
 pub struct StreamSettings {
     pub size: usize,
@@ -209,7 +250,9 @@ pub struct StreamSettings {
     pub fill: bool,
     pub sound: bool,
     pub pc_sound: bool,
-    pub mouse: bool,
+    pub start: Start,
+    /// An index into AIR.
+    pub air: usize,
 }
 
 impl Default for StreamSettings {
@@ -221,7 +264,8 @@ impl Default for StreamSettings {
             fill: true,
             sound: true,
             pc_sound: false,
-            mouse: false,
+            start: Start::Keyboard,
+            air: 2,
         }
     }
 }
@@ -249,8 +293,13 @@ impl StreamSettings {
         if let Some(v) = s.get_bool("moonzero.pc_sound") {
             self.pc_sound = v;
         }
-        if let Some(v) = s.get_bool("moonzero.mouse") {
-            self.mouse = v;
+        if let Some(v) = s.get_str("moonzero.start") {
+            self.start = Start::ALL.into_iter().find(|m| m.word() == v).unwrap_or(Start::Keyboard);
+        } else if s.get_bool("moonzero.mouse") == Some(true) {
+            self.start = Start::Mouse; // 0.1's setting
+        }
+        if let Some(v) = s.get_str("moonzero.air") {
+            self.air = AIR.iter().position(|(w, _)| *w == v).unwrap_or(2);
         }
     }
 
@@ -263,7 +312,8 @@ impl StreamSettings {
         s.set_bool("moonzero.fill", self.fill);
         s.set_bool("moonzero.sound", self.sound);
         s.set_bool("moonzero.pc_sound", self.pc_sound);
-        s.set_bool("moonzero.mouse", self.mouse);
+        s.set_str("moonzero.start", self.start.word());
+        s.set_str("moonzero.air", AIR[self.air].0);
     }
 
     pub fn size_text(&self) -> &'static str {

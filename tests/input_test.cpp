@@ -129,6 +129,73 @@ int main() {
     m.press(30, 'a', 0);
     m.release(30, 0);
     expect("letters do nothing in mouse mode", {});
+
+    // Fn+Space: keyboard, mouse, air mouse, keyboard; no air mouse
+    // without a gyro.
+    auto modes = [](Input &in) {
+        std::string s = in.label();
+        for (int i = 0; i < 3; i++) s += std::string(" > ") + (in.toggle(), in.label());
+        return s;
+    };
+    Input no_gyro(Input::Mode::Keyboard);
+    std::string got = modes(no_gyro);
+    if (got != "KEYBOARD > MOUSE > KEYBOARD > MOUSE") {
+        failures++;
+        printf("FAIL modes without a gyro: %s\n", got.c_str());
+    } else {
+        printf("ok   modes without a gyro\n");
+    }
+    std::vector<std::string> holds;
+    Input air(Input::Mode::Keyboard, true, [&](bool h) { holds.push_back(h ? "hold" : "let go"); });
+    got = modes(air);
+    if (got != "KEYBOARD > MOUSE > AIR MOUSE > KEYBOARD") {
+        failures++;
+        printf("FAIL modes with a gyro: %s\n", got.c_str());
+    } else {
+        printf("ok   modes with a gyro\n");
+    }
+    Input asked(Input::Mode::Air);
+    if (asked.mode() != Input::Mode::Mouse) {
+        failures++;
+        printf("FAIL starting in air mouse without a gyro\n");
+    } else {
+        printf("ok   starting in air mouse without a gyro is the mouse\n");
+    }
+
+    // In the air mouse, the keys are the mouse's, and D holds the pointer.
+    Input a(Input::Mode::Air, true, [&](bool h) { holds.push_back(h ? "hold" : "let go"); });
+    holds.clear();
+    a.press(32, 'd', 0);
+    a.repeat(32, 'd');
+    a.press(57, ' ', 0);
+    a.release(57, 0);
+    a.release(32, 0);
+    expect("air mouse: Space clicks", {"press 1", "release 1"});
+    auto hold_check = [&](const char *what, std::vector<std::string> want) {
+        if (holds != want) {
+            failures++;
+            printf("FAIL %s:", what);
+            for (auto &h : holds) printf(" [%s]", h.c_str());
+            printf("\n");
+        } else {
+            printf("ok   %s\n", what);
+        }
+        holds.clear();
+    };
+    hold_check("air mouse: D holds the pointer while held", {"hold", "let go"});
+    a.press(32, 'd', 0);
+    a.release_all();
+    a.release(32, 0);
+    hold_check("air mouse: Help lets go of D", {"hold", "let go"});
+    a.press(103, 0, 0);
+    a.release(103, 0);
+    expect("air mouse: the arrows still move it", {"move 0 -2"});
+    Input mm(Input::Mode::Mouse, true, [&](bool h) { holds.push_back(h ? "hold" : "let go"); });
+    mm.press(32, 'd', 0);
+    mm.release(32, 0);
+    hold_check("mouse: D does nothing", {});
+    expect("mouse: D sends nothing", {});
+
     printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

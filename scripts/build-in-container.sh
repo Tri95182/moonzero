@@ -47,6 +47,7 @@ if [ "${RUN_TESTS:-0}" = 1 ]; then
     echo "== tests"
     cargo test --locked --quiet
     tests/run-input-test.sh
+    tests/run-gyro-test.sh
     tests/run-mock-test.sh
 fi
 

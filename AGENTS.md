@@ -26,9 +26,15 @@ and unzip it here.
 - The stream page is a raw-key page. It gives the helper the screen with
   `hold_screen(true)` and sends it every key over a socket pair
   (`--keys-fd`): `d CODE CHAR`, `r CODE CHAR`, `u CODE`, `x` (let go of
-  everything), `mode`, `show 0|1` (the list is at the top of
+  everything), `mode` (keyboard, mouse, air mouse), `show 0|1` (the list is at the top of
   `src/app/stream.rs`). Esc closes the page; the SDK sends the helper
   SIGTERM, and it must exit within 3 s.
+- The air mouse (`src/gs/gyro.*`) reads the BMI270 through IIO files
+  under `/sys/bus/iio/devices` (no permission needed; the Lite has none)
+  on its own thread, at 83 Hz, only while its mode is on and the stream is
+  shown: the I2C bus is the keyboard's too. `AirMath` is the motion, with
+  no files or threads, for `tests/gyro_test.cpp`. `moonzero-gs gyro`
+  checks a device by hand.
 - moonlight-common-c is fetched at a pinned commit by `build.sh`.
 
 ## Rules for this app
@@ -61,12 +67,12 @@ the build, not the app: git is not needed on the device.
 On a PC: `ONLY=gs ./build.sh`, `TARGET=host ./build.sh`,
 `build/moonzero --sim frames < keys.txt`, `cargo test`, and
 `tests/mock_host.py`, `tests/run-decode-test.sh`,
-`tests/run-input-test.sh`, `tests/run-mock-test.sh` (see README.md,
-Testing on a PC).
+`tests/run-input-test.sh`, `tests/run-gyro-test.sh`,
+`tests/run-mock-test.sh` (see README.md, Testing on a PC).
 
 GitHub builds every push with `.github/workflows/build.yml`: the same
 Docker build on a native arm64 runner, with `RUN_TESTS=1` (cargo test, the
-key and mock-host tests, and a checker error fails the run). Builds of
+key, air mouse and mock-host tests, and a checker error fails the run). Builds of
 `main` replace the `latest` release's `moonzero_arm64.deb` and its
 `.sha256`, which `tools/install.sh` installs on the device. Keep that
 asset name: devices already use the install line.

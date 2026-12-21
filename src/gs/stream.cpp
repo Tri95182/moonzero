@@ -4,6 +4,7 @@
 
 #include "audio.hpp"
 #include "gamestream.hpp"
+#include "gyro.hpp"
 #include "http.hpp"
 
 #include <Limelight.h>
@@ -101,7 +102,8 @@ std::string end_reason(int code) {
 }
 
 // Reads the app's lines: "d CODE CHAR", "r CODE CHAR", "u CODE", "x",
-// "mode", "show 0|1" (src/app/stream.rs has the list).
+// "mode" (keyboard, mouse, air mouse), "show 0|1" (src/app/stream.rs has
+// the list).
 class Commands {
 public:
     explicit Commands(int fd) : fd_(fd) {}
@@ -242,10 +244,20 @@ int run_stream(const StreamOptions &o) {
     logf("streaming %dx%d at %d fps, %d kbps", cfg.width, cfg.height, cfg.fps, cfg.bitrate);
     say("ready");
 
-    Input input(o.mode);
+    // The air mouse, if this CardputerZero has a gyro. It moves the
+    // pointer only in its mode, while the stream is on the screen.
+    AirMouse air;
+    bool has_air = o.air > 0 && air.open(o.air, [](int dx, int dy) {
+        LiSendMouseMoveEvent(static_cast<short>(dx), static_cast<short>(dy));
+    });
+    if (o.air > 0 && !has_air) logf("no gyro: no air mouse");
+    Input input(o.mode, has_air, [&air](bool hold) { air.set_frozen(hold); });
     Commands cmds(o.keys_fd);
     if (o.keys_fd >= 0) fcntl(o.keys_fd, F_SETFL, fcntl(o.keys_fd, F_GETFL) | O_NONBLOCK);
-    if (!o.fb_file.empty()) video.set_shown(true); // a test has no app to say so
+    bool shown = !o.fb_file.empty();
+    if (shown) video.set_shown(true); // a test has no app to say so
+    auto sync_air = [&] { air.set_active(shown && input.mode() == Input::Mode::Air); };
+    sync_air();
     int64_t label_until = 0;
     bool poor = false;
     bool shown_once = false;
@@ -300,13 +312,18 @@ int run_stream(const StreamOptions &o) {
                     input.release_all();
                 } else if (line == "mode") {
                     input.toggle();
+                    sync_air();
                     if (!poor) show_label(input.label(), 1200);
                 } else if (line == "show 1") {
                     video.set_shown(true);
+                    shown = true;
+                    sync_air();
                     if (!shown_once && !poor) show_label(input.label(), 1500);
                     shown_once = true;
                 } else if (line == "show 0") {
                     video.set_shown(false);
+                    shown = false;
+                    sync_air();
                 }
             });
             if (!open) break; // the app has gone
@@ -315,7 +332,8 @@ int run_stream(const StreamOptions &o) {
         int64_t t = input.next_tick();
         if (t >= 0 && now_ms() >= t) input.tick(now_ms());
     }
-    // Nothing stays held on the PC after we leave.
+    // Nothing stays held on the PC after we leave, nor moves.
+    air.set_active(false);
     input.release_all();
     video.set_shown(false);
     LiStopConnection();

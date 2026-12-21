@@ -26,6 +26,7 @@ enum : uint16_t {
     K_ENTER = 28,
     K_LEFTCTRL = 29,
     K_R = 19,
+    K_D = 32,
     K_F = 33,
     K_SEMICOLON = 39,
     K_APOSTROPHE = 40,
@@ -357,6 +358,10 @@ void Input::mouse_down(uint16_t code, int64_t now) {
     case K_ENTER: button = BUTTON_LEFT; break;
     case K_BACKSPACE: button = BUTTON_RIGHT; break;
     case K_P: button = BUTTON_MIDDLE; break;
+    case K_D:
+        // The air mouse's lift: the pointer stays while D is held.
+        if (mode_ == Mode::Air) set_hold(true);
+        return;
     case K_R: LiSendScrollEvent(1); return;
     case K_V: LiSendScrollEvent(-1); return;
     case K_LEFTSHIFT:
@@ -388,6 +393,10 @@ void Input::mouse_up(uint16_t code, int64_t now) {
         fast_ = false;
         return;
     }
+    if (code == K_D) {
+        set_hold(false);
+        return;
+    }
     auto b = buttons_.find(code);
     if (b != buttons_.end()) {
         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b->second);
@@ -398,14 +407,20 @@ void Input::mouse_up(uint16_t code, int64_t now) {
     key_up(code);
 }
 
+void Input::set_hold(bool on) {
+    if (holding_ == on) return;
+    holding_ = on;
+    if (hold_) hold_(on);
+}
+
 void Input::press(uint16_t code, uint32_t ch, int64_t now) {
-    if (mode_ == Mode::Mouse) mouse_down(code, now);
+    if (mode_ != Mode::Keyboard) mouse_down(code, now);
     else key_down(code, ch);
 }
 
 void Input::repeat(uint16_t code, uint32_t ch) {
     (void)ch;
-    if (mode_ == Mode::Mouse) {
+    if (mode_ != Mode::Keyboard) {
         // Scrolling goes on while held; movement has its own ticks.
         if (code == K_R) LiSendScrollEvent(1);
         if (code == K_V) LiSendScrollEvent(-1);
@@ -420,7 +435,7 @@ void Input::repeat(uint16_t code, uint32_t ch) {
 }
 
 void Input::release(uint16_t code, int64_t now) {
-    if (mode_ == Mode::Mouse) mouse_up(code, now);
+    if (mode_ != Mode::Keyboard) mouse_up(code, now);
     else key_up(code);
 }
 
@@ -442,11 +457,16 @@ void Input::release_all() {
     buttons_.clear();
     dirs_.clear();
     fast_ = false;
+    set_hold(false);
 }
 
 Input::Mode Input::toggle() {
     release_all();
-    mode_ = mode_ == Mode::Keyboard ? Mode::Mouse : Mode::Keyboard;
+    switch (mode_) {
+    case Mode::Keyboard: mode_ = Mode::Mouse; break;
+    case Mode::Mouse: mode_ = air_ ? Mode::Air : Mode::Keyboard; break;
+    case Mode::Air: mode_ = Mode::Keyboard; break;
+    }
     return mode_;
 }
 
