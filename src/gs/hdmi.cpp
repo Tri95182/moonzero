@@ -8,7 +8,6 @@
 
 #include <drm_fourcc.h>
 #include <xf86drm.h>
-#include <xf86drmMode.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -23,6 +22,8 @@ namespace mz {
 namespace {
 
 constexpr int kFrames = 4; // shown, on its way, ready, being filled
+// Mode choice leaves this much of vc4's budget spare.
+constexpr uint64_t kLoadMargin = 12000000;
 
 // A plane's type: overlay, primary or cursor.
 uint64_t plane_type(int fd, uint32_t plane) {
@@ -38,22 +39,8 @@ uint64_t plane_type(int fd, uint32_t plane) {
     return type;
 }
 
-// The TV's own mode, but no wider than 1920: the display can't drive 4K,
-// and a smaller screen costs less memory.
-const drmModeModeInfo *pick_mode(const drmModeConnector *c) {
-    const drmModeModeInfo *best = nullptr;
-    for (int i = 0; i < c->count_modes; i++) {
-        const drmModeModeInfo &m = c->modes[i];
-        if ((m.type & DRM_MODE_TYPE_PREFERRED) && m.hdisplay <= 1920) return &m;
-    }
-    for (int i = 0; i < c->count_modes; i++) {
-        const drmModeModeInfo &m = c->modes[i];
-        if (m.hdisplay > 1920 || (m.flags & DRM_MODE_FLAG_INTERLACE)) continue;
-        if (!best || m.hdisplay * m.vdisplay > best->hdisplay * best->vdisplay ||
-            (m.hdisplay == best->hdisplay && m.vdisplay == best->vdisplay && m.vrefresh > best->vrefresh))
-            best = &m;
-    }
-    return best;
+bool has_yuv420(const drmModePlane *pl) {
+    return std::find(pl->formats, pl->formats + pl->count_formats, DRM_FORMAT_YUV420) != pl->formats + pl->count_formats;
 }
 
 } // namespace
@@ -80,9 +67,47 @@ Hdmi::Place Hdmi::place(int w, int h, int W, int H, bool fill) {
     return p;
 }
 
+uint64_t Hdmi::video_load(int w, int h, int hz) {
+    // vc4_plane_calc_load(): the screen area once a colour plane, times
+    // the refresh, halved for a scaled layer.
+    return 3ull * static_cast<uint64_t>(w) * static_cast<uint64_t>(h) * static_cast<uint64_t>(hz) / 2;
+}
+
+std::vector<drmModeModeInfo> Hdmi::modes_to_try(const drmModeModeInfo *modes, int count) {
+    std::vector<drmModeModeInfo> ok;
+    for (int i = 0; i < count; i++) {
+        const drmModeModeInfo &m = modes[i];
+        if (m.hdisplay > 1920 || (m.flags & DRM_MODE_FLAG_INTERLACE) || m.hdisplay < 320) continue;
+        if (video_load(m.hdisplay, m.vdisplay, static_cast<int>(m.vrefresh)) > kLoadLimit - kLoadMargin) continue;
+        ok.push_back(m);
+    }
+    // The TV's own mode first, then the biggest, then the quickest.
+    std::stable_sort(ok.begin(), ok.end(), [](const drmModeModeInfo &a, const drmModeModeInfo &b) {
+        bool pa = a.type & DRM_MODE_TYPE_PREFERRED, pb = b.type & DRM_MODE_TYPE_PREFERRED;
+        if (pa != pb) return pa;
+        long aa = static_cast<long>(a.hdisplay) * a.vdisplay, ab = static_cast<long>(b.hdisplay) * b.vdisplay;
+        if (aa != ab) return aa > ab;
+        return a.vrefresh > b.vrefresh;
+    });
+    return ok;
+}
+
 bool Hdmi::is_open() const {
     std::lock_guard<std::mutex> lk(mu_);
     return open_;
+}
+
+std::string Hdmi::status() const {
+    if (!mode_w_) return "";
+    std::string s = "TV " + std::to_string(mode_w_) + "X" + std::to_string(mode_h_) + " " +
+                    std::to_string(mode_hz_) + "HZ";
+    int e = error_.load();
+    if (e && !shown_.load()) s += " - NO PICTURE: ERR " + std::to_string(e);
+    return s;
+}
+
+void Hdmi::changed() {
+    if (on_change_) on_change_();
 }
 
 bool Hdmi::make_dumb(uint32_t w, uint32_t h, uint32_t bpp, Buf &b) {
@@ -123,6 +148,8 @@ void Hdmi::free_dumb(Buf &b) {
 bool Hdmi::open(bool fill, std::string &err) {
     close();
     fill_ = fill;
+    shown_ = 0;
+    error_ = 0;
     // The card whose driver is vc4: the panel's card is another, and the
     // numbers change from boot to boot.
     for (int i = 0; i < 8 && fd_ < 0; i++) {
@@ -150,30 +177,26 @@ bool Hdmi::open(bool fill, std::string &err) {
         if (hdmi && c->connection == DRM_MODE_CONNECTED && c->count_modes > 0) conn = c;
         else drmModeFreeConnector(c);
     }
-    const drmModeModeInfo *mode = conn ? pick_mode(conn) : nullptr;
-    if (!mode) {
-        err = "No TV on the HDMI port";
+    if (conn) modes_ = modes_to_try(conn->modes, conn->count_modes);
+    if (modes_.empty()) {
+        err = conn ? "The TV offers no mode this device can drive" : "No TV on the HDMI port";
         if (conn) drmModeFreeConnector(conn);
         drmModeFreeResources(res);
         close();
         return false;
     }
-    drmModeModeInfo m = *mode;
     conn_ = conn->connector_id;
     // The CRTC: the one the port uses now, else the first it can.
-    uint32_t possible = 0;
     if (conn->encoder_id) {
         if (drmModeEncoder *e = drmModeGetEncoder(fd_, conn->encoder_id)) {
             crtc_ = e->crtc_id;
-            possible = e->possible_crtcs;
             drmModeFreeEncoder(e);
         }
     }
     for (int i = 0; i < conn->count_encoders && !crtc_; i++) {
         if (drmModeEncoder *e = drmModeGetEncoder(fd_, conn->encoders[i])) {
-            possible = e->possible_crtcs;
             for (int k = 0; k < res->count_crtcs; k++)
-                if (possible & (1u << k)) {
+                if (e->possible_crtcs & (1u << k)) {
                     crtc_ = res->crtcs[k];
                     break;
                 }
@@ -190,25 +213,31 @@ bool Hdmi::open(bool fill, std::string &err) {
         close();
         return false;
     }
-    // A YUV layer over the screen, on this controller.
+    // The layer for the video: the screen's main one if it takes YUV, so
+    // nothing else costs the display hardware; else one over it.
+    uint32_t overlay = 0;
     if (drmModePlaneRes *pr = drmModeGetPlaneResources(fd_)) {
-        for (uint32_t i = 0; i < pr->count_planes && !plane_; i++) {
+        for (uint32_t i = 0; i < pr->count_planes; i++) {
             drmModePlane *pl = drmModeGetPlane(fd_, pr->planes[i]);
             if (!pl) continue;
-            bool on_crtc = pl->possible_crtcs & (1u << crtc_index);
-            bool yuv = std::find(pl->formats, pl->formats + pl->count_formats, DRM_FORMAT_YUV420) !=
-                       pl->formats + pl->count_formats;
-            if (on_crtc && yuv && plane_type(fd_, pl->plane_id) == DRM_PLANE_TYPE_OVERLAY) plane_ = pl->plane_id;
+            if ((pl->possible_crtcs & (1u << crtc_index)) && has_yuv420(pl)) {
+                uint64_t t = plane_type(fd_, pl->plane_id);
+                if (t == DRM_PLANE_TYPE_PRIMARY && !plane_) plane_ = pl->plane_id;
+                if (t == DRM_PLANE_TYPE_OVERLAY && !overlay) overlay = pl->plane_id;
+            }
             drmModeFreePlane(pl);
         }
         drmModeFreePlaneResources(pr);
     }
+    primary_ = plane_ != 0;
+    if (!plane_) plane_ = overlay;
     if (!plane_) {
         err = "The HDMI display can't show video layers";
         close();
         return false;
     }
-    // Black under the picture, at the TV's size.
+    // Black at the biggest mode to try, to light the TV up with.
+    const drmModeModeInfo &m = modes_[0];
     if (!make_dumb(m.hdisplay, m.vdisplay, 16, black_) ||
         drmModeAddFB(fd_, m.hdisplay, m.vdisplay, 16, 16, black_.pitch, black_.handle, &black_.fb) != 0) {
         err = "Not enough video memory for the TV";
@@ -217,7 +246,8 @@ bool Hdmi::open(bool fill, std::string &err) {
     }
     memset(black_.map, 0, black_.size);
     saved_crtc_ = drmModeGetCrtc(fd_, crtc_);
-    if (drmModeSetCrtc(fd_, crtc_, black_.fb, 0, 0, &conn_, 1, &m) != 0) {
+    drmModeModeInfo mode = m;
+    if (drmModeSetCrtc(fd_, crtc_, black_.fb, 0, 0, &conn_, 1, &mode) != 0) {
         int e = errno;
         err = e == EACCES || e == EPERM || e == EBUSY
                   ? "The TV is in use by another program, such as the Desktop"
@@ -225,9 +255,11 @@ bool Hdmi::open(bool fill, std::string &err) {
         close();
         return false;
     }
+    mode_i_ = 0;
     mode_w_ = m.hdisplay;
     mode_h_ = m.vdisplay;
-    logf("hdmi: %dx%d@%u", mode_w_, mode_h_, m.vrefresh);
+    mode_hz_ = static_cast<int>(m.vrefresh);
+    logf("hdmi: %dx%d@%d, the video on the %s layer", mode_w_, mode_h_, mode_hz_, primary_ ? "main" : "top");
     {
         std::lock_guard<std::mutex> lk(mu_);
         open_ = true;
@@ -248,12 +280,13 @@ void Hdmi::close() {
     }
     if (thread_.joinable()) thread_.join();
     if (fd_ < 0) return;
-    if (plane_) drmModeSetPlane(fd_, plane_, crtc_, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    if (plane_ && !primary_) drmModeSetPlane(fd_, plane_, crtc_, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     // Back to what the console showed; closing the card gives it the TV.
-    if (auto *c = static_cast<drmModeCrtc *>(saved_crtc_)) {
-        if (c->mode_valid && c->buffer_id)
-            drmModeSetCrtc(fd_, c->crtc_id, c->buffer_id, c->x, c->y, &conn_, 1, &c->mode);
-        drmModeFreeCrtc(c);
+    if (saved_crtc_) {
+        if (saved_crtc_->mode_valid && saved_crtc_->buffer_id)
+            drmModeSetCrtc(fd_, saved_crtc_->crtc_id, saved_crtc_->buffer_id, saved_crtc_->x, saved_crtc_->y, &conn_,
+                           1, &saved_crtc_->mode);
+        drmModeFreeCrtc(saved_crtc_);
         saved_crtc_ = nullptr;
     }
     free_frames();
@@ -262,7 +295,37 @@ void Hdmi::close() {
     ::close(fd_);
     fd_ = -1;
     crtc_ = conn_ = plane_ = 0;
-    mode_w_ = mode_h_ = 0;
+    primary_ = false;
+    modes_.clear();
+    mode_w_ = mode_h_ = mode_hz_ = 0;
+}
+
+// The layer shows black: before the first frame of a new size, whose
+// buffers replace the old.
+void Hdmi::show_black() {
+    if (!plane_) return;
+    if (primary_) {
+        drmModeSetPlane(fd_, plane_, crtc_, black_.fb, 0, 0, 0, static_cast<uint32_t>(mode_w_),
+                        static_cast<uint32_t>(mode_h_), 0, 0, static_cast<uint32_t>(mode_w_) << 16,
+                        static_cast<uint32_t>(mode_h_) << 16);
+    } else {
+        drmModeSetPlane(fd_, plane_, crtc_, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
+}
+
+// The display refused the layout: the next smaller mode, if any.
+bool Hdmi::next_mode() {
+    while (++mode_i_ < modes_.size()) {
+        drmModeModeInfo m = modes_[mode_i_];
+        if (m.hdisplay >= mode_w_ && m.vdisplay >= mode_h_) continue; // no smaller
+        if (drmModeSetCrtc(fd_, crtc_, black_.fb, 0, 0, &conn_, 1, &m) != 0) continue;
+        mode_w_ = m.hdisplay;
+        mode_h_ = m.vdisplay;
+        mode_hz_ = static_cast<int>(m.vrefresh);
+        logf("hdmi: the display refused that; trying %dx%d@%d", mode_w_, mode_h_, mode_hz_);
+        return true;
+    }
+    return false;
 }
 
 bool Hdmi::make_frames(int w, int h) {
@@ -309,11 +372,14 @@ void Hdmi::put(const uint8_t *const data[3], const int linesize[3], int w, int h
             return !open_ || std::none_of(state_.begin(), state_.end(), [](State s) { return s == State::Presenting; });
         });
         if (!open_) return;
-        if (plane_) drmModeSetPlane(fd_, plane_, crtc_, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        show_black();
         if (!make_frames(w, h)) {
             logf("hdmi: no video memory for %dx%d frames", w, h);
             free_frames();
-            open_ = false; // the panel's info stays; the TV shows black
+            open_ = false; // the TV stays black; the panel says so
+            error_ = ENOMEM;
+            lk.unlock();
+            changed();
             return;
         }
     }
@@ -345,6 +411,7 @@ void Hdmi::put(const uint8_t *const data[3], const int linesize[3], int w, int h
 
 void Hdmi::present_loop() {
     std::unique_lock<std::mutex> lk(mu_);
+    int last_error = 0;
     for (;;) {
         cv_.wait(lk, [&] { return quit_ || std::find(state_.begin(), state_.end(), State::Ready) != state_.end(); });
         if (quit_) break;
@@ -358,16 +425,36 @@ void Hdmi::present_loop() {
                                 static_cast<uint32_t>(pl.dh), static_cast<uint32_t>(pl.sx) << 16,
                                 static_cast<uint32_t>(pl.sy) << 16, static_cast<uint32_t>(pl.sw) << 16,
                                 static_cast<uint32_t>(pl.sh) << 16);
+        int e = r != 0 ? errno : 0;
         lk.lock();
-        if (r != 0) {
-            static bool told = false;
-            if (!told) logf("hdmi: the display refused a frame: %s", strerror(errno));
-            told = true;
-            if (i < state_.size()) state_[i] = State::Free;
-        } else if (i < state_.size()) {
+        if (e) {
+            state_[i] = State::Free;
+            if (e != last_error) logf("hdmi: the display refused a frame: %s", strerror(e));
+            // Over the display hardware's budget: a smaller mode costs less.
+            bool retry = e == ENOSPC && next_mode();
+            if (!shown_.load() && e != last_error) {
+                error_ = e;
+                lk.unlock();
+                changed();
+                lk.lock();
+            }
+            last_error = e;
+            if (retry) {
+                last_error = 0;
+                lk.unlock();
+                changed(); // the mode the panel names
+                lk.lock();
+            }
+        } else {
             for (auto &s : state_)
                 if (s == State::Shown) s = State::Free;
             state_[i] = State::Shown;
+            if (shown_++ == 0) {
+                error_ = 0;
+                lk.unlock();
+                changed();
+                lk.lock();
+            }
         }
         cv_.notify_all();
     }

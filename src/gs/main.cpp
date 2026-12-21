@@ -12,6 +12,9 @@
 //                      [--air off|slow|normal|fast] [--hdmi 1|0] [--keys-fd N]
 //   moonzero-gs gyro [--seconds N]         in a terminal: is there a gyro, and
 //                                          which way the air mouse goes
+//   moonzero-gs hdmi [--seconds N] [--fit fill|whole]
+//                                          in a terminal: colour bars on a TV,
+//                                          as a stream would show them
 //
 // It answers in lines on stdout that start with "mz ", which the app
 // reads; everything else it prints is a log line. It runs as the app's
@@ -21,6 +24,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "gamestream.hpp"
 #include "gyro.hpp"
+#include "hdmi.hpp"
 #include "stream.hpp"
 #include "util.hpp"
 
@@ -28,6 +32,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <vector>
 #include <map>
 #include <poll.h>
 #include <string>
@@ -45,7 +50,8 @@ int usage() {
             "          [--fit fill|whole] [--sound 1|0] [--pc-sound 1|0]\n"
             "          [--mode keyboard|mouse|air] [--air off|slow|normal|fast]\n"
             "          [--hdmi 1|0] [--keys-fd N]\n"
-            "       moonzero-gs gyro [--seconds 20]\n");
+            "       moonzero-gs gyro [--seconds 20]\n"
+            "       moonzero-gs hdmi [--seconds 15] [--fit fill|whole]\n");
     return 2;
 }
 
@@ -211,6 +217,58 @@ int cmd_gyro(int seconds) {
     return 0;
 }
 
+// For a terminal on the CardputerZero, with no stream running: colour
+// bars and a moving square on the TV, through the stream's own path, and
+// what the display did with them.
+int cmd_hdmi(int seconds, bool fill) {
+    Hdmi h;
+    std::string err;
+    if (!h.open(fill, err)) {
+        printf("%s.\n", err.c_str());
+        return 1;
+    }
+    printf("TV: %dx%d at %d Hz, the video on the %s layer.\n", h.width(), h.height(), h.refresh(),
+           h.on_primary() ? "main" : "top");
+    printf("Colour bars for %d s. Ctrl+C stops.\n", seconds);
+    const int W = 640, H = 360;
+    std::vector<uint8_t> y(W * H), u(W * H / 4), v(W * H / 4);
+    // White, yellow, cyan, green, magenta, red, blue, black, in YUV.
+    static const uint8_t bars[8][3] = {{235, 128, 128}, {210, 16, 146}, {170, 166, 16}, {145, 54, 34},
+                                       {106, 202, 222}, {81, 90, 240},  {41, 240, 110}, {16, 128, 128}};
+    int64_t start = now_ms(), next_line = start + 1000;
+    int sent = 0, w0 = h.width();
+    while (now_ms() - start < static_cast<int64_t>(seconds) * 1000) {
+        int bx = (sent * 6) % (W - 64);
+        for (int r = 0; r < H; r++)
+            for (int c = 0; c < W; c++) {
+                bool square = r >= 148 && r < 212 && c >= bx && c < bx + 64;
+                const uint8_t *b = square ? bars[0] : bars[c * 8 / W];
+                y[static_cast<size_t>(r * W + c)] = b[0];
+                if (!(r & 1) && !(c & 1)) {
+                    u[static_cast<size_t>((r / 2) * (W / 2) + c / 2)] = b[1];
+                    v[static_cast<size_t>((r / 2) * (W / 2) + c / 2)] = b[2];
+                }
+            }
+        const uint8_t *planes[3] = {y.data(), u.data(), v.data()};
+        const int lines[3] = {W, W / 2, W / 2};
+        h.put(planes, lines, W, H);
+        sent++;
+        if (now_ms() >= next_line) {
+            if (h.width() != w0) {
+                printf("TV: now %dx%d at %d Hz.\n", h.width(), h.height(), h.refresh());
+                w0 = h.width();
+            }
+            int e = h.error();
+            printf("frames sent %d, shown %d%s%s\n", sent, h.shown(), e ? ", refused: " : "", e ? strerror(e) : "");
+            next_line += 1000;
+        }
+        poll(nullptr, 0, 33);
+    }
+    bool ok = h.shown() > 0;
+    printf(ok ? "The TV showed the bars.\n" : "The TV showed nothing: the display refused every frame.\n");
+    return ok ? 0 : 1;
+}
+
 int air_speed(const std::string &s) {
     if (s == "off") return 0;
     if (s == "slow") return 1;
@@ -235,6 +293,8 @@ int main(int argc, char **argv) {
         opt[a.substr(2)] = argv[++i];
     }
     if (cmd == "gyro") return cmd_gyro(opt.count("seconds") ? std::max(1, atoi(opt["seconds"].c_str())) : 20);
+    if (cmd == "hdmi")
+        return cmd_hdmi(opt.count("seconds") ? std::max(1, atoi(opt["seconds"].c_str())) : 15, opt["fit"] != "whole");
     auto addr = parse_address(opt["host"]);
     if (!addr) {
         say("error", "That isn't an address: use the PC's IP address or name");

@@ -180,10 +180,15 @@ void Video::draw_hdmi_note() {
     auto centre = [&](const std::string &s, int y, int scale, uint16_t c) {
         font::draw(out_.data(), W, H, (W - font::measure(s, scale)) / 2, y, s, scale, c);
     };
-    int y = std::max(24, H / 2 - 44);
+    int y = std::max(22, H / 2 - 50);
     centre("ON HDMI", y, 4, rgb(255, 255, 255));
-    centre("CTRL+ALT+N: BACK HERE", y + 44, 2, rgb(150, 160, 190));
-    if (!label_.empty()) centre(label_, y + 70, 2, rgb(120, 220, 160));
+    centre("CTRL+ALT+N: BACK HERE", y + 38, 2, rgb(150, 160, 190));
+    // The TV's mode, and why it shows no picture if the display refuses.
+    Hdmi *h = hdmi_.load();
+    std::string st = h ? h->status() : "";
+    bool bad = st.find("NO PICTURE") != std::string::npos;
+    if (!st.empty()) centre(st, y + 60, 1, bad ? rgb(255, 120, 90) : rgb(110, 120, 150));
+    if (!label_.empty()) centre(label_, y + 76, 2, rgb(120, 220, 160));
     screen_.put(out_.data());
 }
 

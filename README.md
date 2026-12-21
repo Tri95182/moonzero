@@ -9,7 +9,7 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.3.0, GPL-3.0-or-later, by Tri Nguyen.
+0.3.1, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
 > CardputerZero, with the keyboard. New in 0.3.0 and tested only on a PC:
@@ -46,7 +46,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.3.0_arm64.deb
+sudo apt install ./moonzero_0.3.1_arm64.deb
 ```
 
 ## Build
@@ -73,7 +73,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.3.0_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.3.1_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -156,6 +156,14 @@ sharper picture on a TV, set Size to 1280 x 720, which the CardputerZero
 works harder to decode. If Gh0st's Desktop is open on the TV, close it
 first: one program drives the TV at a time.
 
+If the TV stays black, the panel shows the TV's mode and the display's
+error. To test the TV without a stream, run this in a terminal on the
+CardputerZero; it shows colour bars and says what the display did:
+
+```sh
+/usr/share/APPLaunch/bin/moonzero-gs hdmi
+```
+
 **USB and Bluetooth devices** go to the PC as they are, while the stream
 runs, plugged in before it starts or during it:
 
@@ -198,7 +206,7 @@ closes the app there, as Esc held does.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.3.0
+## Limits of 0.3.1
 
 - Software H.264 decoding on the CPU; no hardware decoder yet.
 - No finding PCs on the network by themselves (add them by address), no

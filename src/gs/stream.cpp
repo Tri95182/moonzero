@@ -38,6 +38,7 @@ std::atomic<int> g_failed_code{0};
 std::atomic<int> g_poor{-1}; // -1 unchanged, 0 good, 1 poor
 int g_wake[2] = {-1, -1};
 std::atomic<Devices *> g_devices{nullptr};
+std::atomic<bool> g_hdmi_changed{false};
 
 void wake() {
     char c = 1;
@@ -192,6 +193,10 @@ int run_stream(const StreamOptions &o) {
 
     // Before the video, which sends it frames: it goes after.
     Hdmi hdmi;
+    hdmi.set_on_change([] {
+        g_hdmi_changed = true;
+        wake();
+    });
     Screen screen;
     bool screen_ok = o.fb_file.empty() ? screen.open(err) : screen.open_file(o.fb_file, o.fb_w, o.fb_h, err);
     if (!screen_ok) {
@@ -347,6 +352,7 @@ int run_stream(const StreamOptions &o) {
         if (pr > 0) devices.handle(p);
         devices.tick(now_ms());
         devices.apply_rumble();
+        if (g_hdmi_changed.exchange(false)) video.redraw(); // the panel's note
         if (p[0].revents) {
             char drain[64];
             while (read(g_wake[0], drain, sizeof drain) > 0) {

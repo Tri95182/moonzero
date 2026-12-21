@@ -47,9 +47,15 @@ and unzip it here.
   taking an Esc as the user's. `Pad` maps evdev pads to Xbox-style
   controller events; `tests/devices_test.cpp` feeds it by hand.
 - HDMI (`src/gs/hdmi.*`) drives the DRM card whose driver is `vc4`
-  (libdrm): a black primary at the TV's mode, the decoded YUV 4:2:0
-  frames on an overlay plane the display hardware scales, handed over by
-  a thread of its own. The panel then shows a note (`Video::draw_hdmi_note`).
+  (libdrm): the decoded YUV 4:2:0 frames on the primary plane, which the
+  display hardware scales, handed over by a thread of its own. Keep it
+  one layer: vc4's load tracker refuses more than 240 M HVS cycles a
+  second, a scaled YUV plane costs 3 x screen area x refresh / 2, and a
+  YUV overlay over a black primary at 1920x1200@60 is past it (0.3.0's
+  black TV, ENOSPC). Modes are chosen within the budget
+  (`Hdmi::modes_to_try`), and an ENOSPC tries a smaller one. The panel
+  shows a note with the mode and any refusal (`Video::draw_hdmi_note`).
+  `moonzero-gs hdmi` shows colour bars by the same path, from a terminal.
 - moonlight-common-c is fetched at a pinned commit by `build.sh`.
 
 ## Rules for this app

@@ -338,6 +338,35 @@ int main() {
         check("854x480 on 720p: about all of it", p.sw >= 852 && p.sh == 480 && p.dw == 1280);
     }
 
+    // ---- Which TV mode, within the display hardware's budget
+    {
+        using H = mz::Hdmi;
+        // The 0.3.0 layout on a 1920x1200 monitor: the video over a black
+        // layer cost more than vc4 allows, so it refused every frame.
+        uint64_t old_layout = H::video_load(1920, 1200, 60) + 1920ull * 1200 * 60 / 4;
+        check("video over black at 1920x1200@60 was over vc4's budget", old_layout > H::kLoadLimit);
+        check("the video alone at 1920x1200@60 fits", H::video_load(1920, 1200, 60) < H::kLoadLimit);
+        auto mode = [](int w, int h, int hz, bool preferred, bool interlaced = false) {
+            drmModeModeInfo m{};
+            m.hdisplay = static_cast<uint16_t>(w);
+            m.vdisplay = static_cast<uint16_t>(h);
+            m.vrefresh = static_cast<uint32_t>(hz);
+            m.type = preferred ? DRM_MODE_TYPE_PREFERRED : 0;
+            m.flags = interlaced ? DRM_MODE_FLAG_INTERLACE : 0;
+            return m;
+        };
+        drmModeModeInfo monitor[] = {mode(1280, 720, 60, false), mode(1920, 1200, 60, true), mode(1920, 1080, 120, false),
+                                     mode(2560, 1440, 60, false), mode(1920, 1080, 60, false),
+                                     mode(1920, 1080, 60, false, true)};
+        auto m = H::modes_to_try(monitor, 6);
+        check("modes: the monitor's own first, then smaller; none too costly, wide or interlaced",
+              m.size() == 3 && m[0].vdisplay == 1200 && m[1].vdisplay == 1080 && m[1].vrefresh == 60 &&
+                  m[2].hdisplay == 1280);
+        drmModeModeInfo tv4k[] = {mode(3840, 2160, 60, true), mode(1920, 1080, 60, false), mode(1280, 720, 60, false)};
+        m = H::modes_to_try(tv4k, 3);
+        check("a 4K TV: 1080p first", m.size() == 2 && m[0].hdisplay == 1920 && m[0].vdisplay == 1080);
+    }
+
     printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }
