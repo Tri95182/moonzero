@@ -9,12 +9,16 @@
 //   moonzero-gs stream --host ADDR --app ID [--size WxH] [--fps N]
 //                      [--bitrate KBPS] [--fit fill|whole] [--sound 1|0]
 //                      [--pc-sound 1|0] [--mode keyboard|mouse|air]
-//                      [--air off|slow|normal|fast] [--hdmi 1|0] [--keys-fd N]
+//                      [--air off|slow|normal|fast] [--hdmi 1|0] [--hw 1|0]
+//                      [--keys-fd N]
 //   moonzero-gs gyro [--seconds N]         in a terminal: is there a gyro, and
 //                                          which way the air mouse goes
 //   moonzero-gs hdmi [--seconds N] [--fit fill|whole]
 //                                          in a terminal: colour bars on a TV,
 //                                          as a stream would show them
+//   moonzero-gs decode-test [--hdmi 1] [--loops N]
+//                                          in a terminal: how fast 1080p
+//                                          decodes, in hardware and software
 //
 // It answers in lines on stdout that start with "mz ", which the app
 // reads; everything else it prints is a log line. It runs as the app's
@@ -25,6 +29,13 @@
 #include "gamestream.hpp"
 #include "gyro.hpp"
 #include "hdmi.hpp"
+#include "testclip.hpp"
+#include "v4l2dec.hpp"
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavutil/log.h>
+}
 #include "stream.hpp"
 #include "util.hpp"
 
@@ -34,6 +45,7 @@
 #include <cstring>
 #include <vector>
 #include <map>
+#include <memory>
 #include <poll.h>
 #include <string>
 #include <sys/stat.h>
@@ -49,9 +61,10 @@ int usage() {
             "  stream: --app ID [--size 640x360] [--fps 30] [--bitrate KBPS]\n"
             "          [--fit fill|whole] [--sound 1|0] [--pc-sound 1|0]\n"
             "          [--mode keyboard|mouse|air] [--air off|slow|normal|fast]\n"
-            "          [--hdmi 1|0] [--keys-fd N]\n"
+            "          [--hdmi 1|0] [--hw 1|0] [--keys-fd N]\n"
             "       moonzero-gs gyro [--seconds 20]\n"
-            "       moonzero-gs hdmi [--seconds 15] [--fit fill|whole]\n");
+            "       moonzero-gs hdmi [--seconds 15] [--fit fill|whole]\n"
+            "       moonzero-gs decode-test [--hdmi 1] [--loops 5]\n");
     return 2;
 }
 
@@ -269,6 +282,110 @@ int cmd_hdmi(int seconds, bool fill) {
     return ok ? 0 : 1;
 }
 
+// For a terminal on the CardputerZero, with no stream running: decodes the
+// built-in second of 1080p, in hardware and then in software, and says how
+// fast each went. With --hdmi 1 the hardware's pictures go to a TV, as a
+// stream's would.
+int cmd_decode_test(bool on_tv, int loops) {
+    auto clip = test_clip();
+    if (clip.empty()) {
+        printf("The test clip is missing from this build.\n");
+        return 1;
+    }
+    const int W = kTestClipWidth, H = kTestClipHeight;
+    printf("A %dx%d clip of %zu frames.\n", W, H, clip.size());
+    bool hw_ok = false;
+    double hw_fps = 0;
+    {
+        Hdmi tv;
+        bool tv_on = false;
+        if (on_tv) {
+            std::string err;
+            tv_on = tv.open(true, err);
+            if (tv_on) printf("TV: %dx%d at %d Hz.\n", tv.width(), tv.height(), tv.refresh());
+            else printf("TV: %s.\n", err.c_str());
+        }
+        auto hw = std::make_shared<HwDecoder>();
+        std::string err;
+        if (!hw->open(W, H, err)) {
+            printf("Hardware: %s.\n", err.c_str());
+        } else {
+            printf("Hardware: %s, %d times over.\n", hw->device().c_str(), loops);
+            int frames = 0, shared = 0, copied = 0, failed = 0;
+            double latency = 0;
+            int64_t t0 = now_us();
+            for (int l = 0; l < loops; l++)
+                for (const auto &f : clip) {
+                    bool ok = hw->decode(f.first, f.second, 100, [&](const HwFrame &p) {
+                        frames++;
+                        latency += p.latency_ms;
+                        if (!tv_on) return true;
+                        std::weak_ptr<HwDecoder> dec = hw;
+                        uint64_t key = p.key;
+                        if (tv.put_shared(p.dmabuf, key, p.width, p.height, p.pitch, p.rows, [dec, key] {
+                                if (auto d = dec.lock()) d->release(key);
+                            })) {
+                            shared++;
+                            return false;
+                        }
+                        tv.put(p.data, p.linesize, p.width, p.height);
+                        copied++;
+                        return true;
+                    });
+                    if (!ok) failed++;
+                }
+            double s = static_cast<double>(now_us() - t0) / 1e6;
+            int total = loops * static_cast<int>(clip.size());
+            hw_fps = s > 0 ? frames / s : 0;
+            hw_ok = frames > total / 2;
+            printf("  %d of %d frames out, %.1f a second, %.1f ms from in to out%s\n", frames, total, hw_fps,
+                   frames ? latency / frames : 0.0, failed ? " (with errors)" : "");
+            if (tv_on) printf("  on the TV: %d shown as they were, %d copied\n", shared, copied);
+        }
+        tv.close(); // the decoder's pictures go back before it does
+    }
+    // The same frames in software, once: it's slow at this size.
+    double sw_fps = 0;
+    if (const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264)) {
+        av_log_set_level(AV_LOG_QUIET);
+        AVCodecContext *ctx = avcodec_alloc_context3(codec);
+        ctx->flags |= AV_CODEC_FLAG_LOW_DELAY;
+        ctx->flags2 |= AV_CODEC_FLAG2_FAST;
+        ctx->thread_type = FF_THREAD_SLICE;
+        ctx->thread_count = 3;
+        AVPacket *pkt = av_packet_alloc();
+        AVFrame *frame = av_frame_alloc();
+        int frames = 0;
+        int64_t t0 = now_us();
+        if (avcodec_open2(ctx, codec, nullptr) == 0) {
+            std::vector<uint8_t> buf;
+            for (const auto &f : clip) {
+                buf.assign(f.first, f.first + f.second);
+                buf.resize(f.second + AV_INPUT_BUFFER_PADDING_SIZE, 0);
+                pkt->data = buf.data();
+                pkt->size = static_cast<int>(f.second);
+                if (avcodec_send_packet(ctx, pkt) < 0) continue;
+                while (avcodec_receive_frame(ctx, frame) == 0) {
+                    frames++;
+                    av_frame_unref(frame);
+                }
+            }
+        }
+        double s = static_cast<double>(now_us() - t0) / 1e6;
+        sw_fps = s > 0 ? frames / s : 0;
+        printf("Software: %d of %zu frames, %.1f a second.\n", frames, clip.size(), sw_fps);
+        av_frame_free(&frame);
+        av_packet_free(&pkt);
+        avcodec_free_context(&ctx);
+    }
+    if (hw_ok)
+        printf(hw_fps >= kTestClipFps ? "1920 x 1080 at 30 fps: the hardware keeps up.\n"
+                                      : "1920 x 1080 at 30 fps: the hardware falls behind here.\n");
+    else
+        printf("No hardware decoding here: streams decode in software.\n");
+    return hw_ok ? 0 : 1;
+}
+
 int air_speed(const std::string &s) {
     if (s == "off") return 0;
     if (s == "slow") return 1;
@@ -295,6 +412,8 @@ int main(int argc, char **argv) {
     if (cmd == "gyro") return cmd_gyro(opt.count("seconds") ? std::max(1, atoi(opt["seconds"].c_str())) : 20);
     if (cmd == "hdmi")
         return cmd_hdmi(opt.count("seconds") ? std::max(1, atoi(opt["seconds"].c_str())) : 15, opt["fit"] != "whole");
+    if (cmd == "decode-test")
+        return cmd_decode_test(opt["hdmi"] == "1", opt.count("loops") ? std::clamp(atoi(opt["loops"].c_str()), 1, 100) : 5);
     auto addr = parse_address(opt["host"]);
     if (!addr) {
         say("error", "That isn't an address: use the PC's IP address or name");
@@ -328,6 +447,7 @@ int main(int argc, char **argv) {
                                         : Input::Mode::Keyboard;
         o.air = air_speed(opt["air"]);
         o.hdmi = opt["hdmi"] == "1";
+        o.hw = opt["hw"] != "0";
         o.keys_fd = opt.count("keys-fd") ? atoi(opt["keys-fd"].c_str()) : -1;
         if (opt.count("fb-file")) {
             o.fb_file = opt["fb-file"];

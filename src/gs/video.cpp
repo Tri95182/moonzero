@@ -61,13 +61,39 @@ int Video::setup(int format, int width, int height, int fps) {
         return -1;
     }
     av_log_set_level(AV_LOG_QUIET);
+    width_ = width;
+    height_ = height;
+    {
+        size_t n = static_cast<size_t>(screen_.width()) * static_cast<size_t>(screen_.height());
+        std::lock_guard<std::mutex> l(mu_);
+        back_.assign(n, 0);
+        out_.assign(n, 0);
+        src_w_ = src_h_ = 0;
+        src_fmt_ = -1;
+    }
+    if (want_hw_) {
+        auto hw = std::make_shared<HwDecoder>();
+        std::string err;
+        if (hw->open(width, height, err)) {
+            hw_ = std::move(hw);
+            hardware_ = true;
+            logf("decoding %dx%d on the hardware", width, height);
+            return 0;
+        }
+        logf("hardware decoding: %s; decoding in software", err.c_str());
+    }
+    return open_software(width, height) ? 0 : -1;
+}
+
+bool Video::open_software(int width, int height) {
+    hardware_ = false;
     const AVCodec *codec = avcodec_find_decoder(AV_CODEC_ID_H264);
     if (!codec) {
         logf("FFmpeg has no H.264 decoder");
-        return -1;
+        return false;
     }
     ctx_ = avcodec_alloc_context3(codec);
-    if (!ctx_) return -1;
+    if (!ctx_) return false;
     ctx_->flags |= AV_CODEC_FLAG_LOW_DELAY;
     ctx_->flags2 |= AV_CODEC_FLAG2_FAST;
     // Report damage, so the PC is asked for a fresh key frame.
@@ -80,18 +106,11 @@ int Video::setup(int format, int width, int height, int fps) {
     if (avcodec_open2(ctx_, codec, nullptr) < 0) {
         logf("couldn't open the H.264 decoder");
         avcodec_free_context(&ctx_);
-        return -1;
+        return false;
     }
-    frame_ = av_frame_alloc();
-    pkt_ = av_packet_alloc();
-    if (!frame_ || !pkt_) return -1;
-    size_t n = static_cast<size_t>(screen_.width()) * static_cast<size_t>(screen_.height());
-    std::lock_guard<std::mutex> l(mu_);
-    back_.assign(n, 0);
-    out_.assign(n, 0);
-    src_w_ = src_h_ = 0;
-    src_fmt_ = -1;
-    return 0;
+    if (!frame_) frame_ = av_frame_alloc();
+    if (!pkt_) pkt_ = av_packet_alloc();
+    return frame_ && pkt_;
 }
 
 int Video::submit(PDECODE_UNIT du) {
@@ -104,11 +123,64 @@ int Video::submit(PDECODE_UNIT du) {
         off += static_cast<size_t>(e->length);
     }
     memset(in_.data() + off, 0, AV_INPUT_BUFFER_PADDING_SIZE);
-    return decode(in_.data(), off);
+    return decode_unit(in_.data(), off);
+}
+
+int Video::decode_unit(const uint8_t *data, size_t len) {
+    if (!hw_) return decode(data, len);
+    // Up to 40 ms for the picture: well over a hardware decode, and
+    // inside a frame's time at 25 fps or more.
+    bool ok = hw_->decode(data, len, 40, [this](const HwFrame &f) { return show_hw(f); });
+    if (ok && hw_->out() > 0) hw_errors_ = 0;
+    // Three seconds in and not one picture: the decoder isn't working.
+    bool silent = hw_->in() >= 90 && hw_->out() == 0;
+    if (ok && !silent) return DR_OK;
+    if (!silent && ++hw_errors_ < 3) return DR_NEED_IDR;
+    logf("hardware decoding failed%s; decoding in software from here", silent ? " (no pictures)" : "");
+    hw_.reset(); // what the TV still shows stays alive until it lets go
+    if (!open_software(width_, height_)) return DR_NEED_IDR;
+    return DR_NEED_IDR; // a key frame for the new decoder
+}
+
+bool Video::show_hw(const HwFrame &f) {
+    frames_++;
+    add_latency(f.latency_ms);
+    if (Hdmi *hdmi = hdmi_.load()) {
+        // To the TV as it is, and back to the decoder once the TV is done.
+        std::weak_ptr<HwDecoder> dec = hw_;
+        uint64_t key = f.key;
+        if (hdmi->put_shared(f.dmabuf, key, f.width, f.height, f.pitch, f.rows, [dec, key] {
+                if (auto d = dec.lock()) d->release(key);
+            }))
+            return false;
+        hdmi->put(f.data, f.linesize, f.width, f.height);
+        return true;
+    }
+    scale(f.data, f.linesize, f.width, f.height, AV_PIX_FMT_YUV420P);
+    return true;
+}
+
+void Video::add_latency(double ms) {
+    lat_us_ += static_cast<int64_t>(ms * 1000);
+    lat_n_++;
+}
+
+double Video::take_latency_ms() {
+    int n = lat_n_.exchange(0);
+    int64_t us = lat_us_.exchange(0);
+    return n > 0 ? static_cast<double>(us) / n / 1000 : 0;
+}
+
+void Video::set_stats_line(const std::string &line) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (stats_line_ == line) return;
+    stats_line_ = line;
+    if (hdmi_.load()) present_locked();
 }
 
 int Video::decode(const uint8_t *data, size_t len) {
     if (!ctx_) return DR_NEED_IDR;
+    int64_t t0 = now_us();
     pkt_->data = const_cast<uint8_t *>(data);
     pkt_->size = static_cast<int>(len);
     int r = avcodec_send_packet(ctx_, pkt_);
@@ -117,26 +189,31 @@ int Video::decode(const uint8_t *data, size_t len) {
         r = avcodec_receive_frame(ctx_, frame_);
         if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) break;
         if (r < 0) return DR_NEED_IDR;
-        scale(frame_);
+        add_latency(static_cast<double>(now_us() - t0) / 1000);
+        show_soft(frame_);
         av_frame_unref(frame_);
     }
     return DR_OK;
 }
 
-void Video::scale(AVFrame *f) {
+void Video::show_soft(AVFrame *f) {
+    frames_++;
     if (Hdmi *hdmi = hdmi_.load()) {
         if (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_YUVJ420P) {
             const uint8_t *planes[3] = {f->data[0], f->data[1], f->data[2]};
             hdmi->put(planes, f->linesize, f->width, f->height);
         }
-        frames_++;
         return;
     }
+    scale(f->data, f->linesize, f->width, f->height, f->format);
+}
+
+void Video::scale(const uint8_t *const data[], const int linesize[], int w, int h, int fmt) {
     int W = screen_.width(), H = screen_.height();
-    if (f->width != src_w_ || f->height != src_h_ || f->format != src_fmt_) {
-        src_w_ = f->width;
-        src_h_ = f->height;
-        src_fmt_ = f->format;
+    if (w != src_w_ || h != src_h_ || fmt != src_fmt_) {
+        src_w_ = w;
+        src_h_ = h;
+        src_fmt_ = fmt;
         double sx = static_cast<double>(W) / src_w_, sy = static_cast<double>(H) / src_h_;
         double s = fit_ == Fit::Fill ? std::max(sx, sy) : std::min(sx, sy);
         sw_ = std::max(1, static_cast<int>(std::lround(src_w_ * s)));
@@ -157,7 +234,7 @@ void Video::scale(AVFrame *f) {
     if (!sws_) return;
     uint8_t *dst[4] = {reinterpret_cast<uint8_t *>(scaled_.data()), nullptr, nullptr, nullptr};
     int dst_stride[4] = {sw_ * 2, 0, 0, 0};
-    sws_scale(sws_, f->data, f->linesize, 0, f->height, dst, dst_stride);
+    sws_scale(sws_, data, linesize, 0, h, dst, dst_stride);
 
     std::lock_guard<std::mutex> l(mu_);
     // Fill crops the middle of a picture bigger than the screen; Whole
@@ -170,7 +247,6 @@ void Video::scale(AVFrame *f) {
                &scaled_[static_cast<size_t>(sy0 + y) * static_cast<size_t>(sw_) + static_cast<size_t>(sx0)],
                static_cast<size_t>(cw) * 2);
     have_frame_ = true;
-    frames_++;
     present_locked();
 }
 
@@ -188,7 +264,8 @@ void Video::draw_hdmi_note() {
     std::string st = h ? h->status() : "";
     bool bad = st.find("NO PICTURE") != std::string::npos;
     if (!st.empty()) centre(st, y + 60, 1, bad ? rgb(255, 120, 90) : rgb(110, 120, 150));
-    if (!label_.empty()) centre(label_, y + 76, 2, rgb(120, 220, 160));
+    if (!stats_line_.empty()) centre(stats_line_, y + 70, 1, rgb(110, 120, 150));
+    if (!label_.empty()) centre(label_, y + 84, 2, rgb(120, 220, 160));
     screen_.put(out_.data());
 }
 
@@ -242,6 +319,8 @@ void Video::redraw() {
 }
 
 void Video::cleanup() {
+    hw_.reset();
+    hardware_ = false;
     if (sws_) {
         sws_freeContext(sws_);
         sws_ = nullptr;

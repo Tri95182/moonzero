@@ -35,9 +35,13 @@ impl Page for SettingsPage {
 
     fn about(&self) -> &str {
         "Size: what the PC sends. Bigger is sharper, and harder for this device to \
-         decode: 640 x 360 suits most games.\n\n\
+         decode: 640 x 360 suits the screen here, 1280 x 720 or 1920 x 1080 a TV.\n\n\
          Bitrate: Auto picks one for the size. Lower it if the picture stutters on \
          weak Wi-Fi.\n\n\
+         Hardware decoding: the chip's own video decoder, up to 1920 x 1080 at 30 \
+         fps, with the processor free. Off decodes in software, which manages about \
+         1280 x 720 at 30 fps. Where the hardware doesn't answer, software takes \
+         over by itself.\n\n\
          Picture: Fill crops the sides of a picture wider than the screen; Whole shows \
          it all with bars.\n\n\
          Show on: the screen here, or a TV on the HDMI port. Ctrl+Alt+N switches in a \
@@ -61,15 +65,16 @@ impl Page for SettingsPage {
             0 => s.size = cycle(s.size, d, SIZES.len()),
             1 => s.fps = if s.fps == 60 { 30 } else { 60 },
             2 => s.rate = cycle(s.rate, d, RATES.len()),
-            3 => s.fill = !s.fill,
-            4 => s.sound = !s.sound,
-            5 => s.pc_sound = !s.pc_sound,
-            6 => s.hdmi = !s.hdmi,
-            7 => {
+            3 => s.hw = !s.hw,
+            4 => s.fill = !s.fill,
+            5 => s.sound = !s.sound,
+            6 => s.pc_sound = !s.pc_sound,
+            7 => s.hdmi = !s.hdmi,
+            8 => {
                 let i = Start::ALL.iter().position(|&m| m == s.start).unwrap_or(0);
                 s.start = Start::ALL[cycle(i, d, Start::ALL.len())];
             }
-            8 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
+            9 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
             _ => return,
         }
         s.save(cx);
@@ -86,6 +91,7 @@ impl Page for SettingsPage {
                 Row::choice("Size", s.size_text()).icon("maximize"),
                 Row::choice("Frame rate", &fps).icon("film"),
                 Row::choice("Bitrate", &rate).icon("wifi"),
+                Row::toggle("Hardware decoding", s.hw).icon("cpu"),
                 Row::choice("Picture", if s.fill { "Fill" } else { "Whole" }).icon("images"),
                 Row::toggle("Sound", s.sound).icon("volume-2"),
                 Row::toggle("Sound on the PC too", s.pc_sound).icon("laptop"),

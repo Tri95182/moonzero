@@ -271,6 +271,8 @@ impl Page for Stream {
             AIR[s.air].0.into(),
             "--hdmi".into(),
             if s.hdmi { "1" } else { "0" }.into(),
+            "--hw".into(),
+            if s.hw { "1" } else { "0" }.into(),
             "--keys-fd".into(),
             theirs.as_raw_fd().to_string(),
         ];

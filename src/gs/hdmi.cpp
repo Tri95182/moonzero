@@ -102,7 +102,7 @@ std::string Hdmi::status() const {
     std::string s = "TV " + std::to_string(mode_w_) + "X" + std::to_string(mode_h_) + " " +
                     std::to_string(mode_hz_) + "HZ";
     int e = error_.load();
-    if (e && !shown_.load()) s += " - NO PICTURE: ERR " + std::to_string(e);
+    if (e && !shown_count_.load()) s += " - NO PICTURE: ERR " + std::to_string(e);
     return s;
 }
 
@@ -148,7 +148,7 @@ void Hdmi::free_dumb(Buf &b) {
 bool Hdmi::open(bool fill, std::string &err) {
     close();
     fill_ = fill;
-    shown_ = 0;
+    shown_count_ = 0;
     error_ = 0;
     // The card whose driver is vc4: the panel's card is another, and the
     // numbers change from boot to boot.
@@ -289,6 +289,22 @@ void Hdmi::close() {
         drmModeFreeCrtc(saved_crtc_);
         saved_crtc_ = nullptr;
     }
+    // The decoder's pictures go back to it, and their framebuffers go.
+    std::vector<std::function<void()>> later;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        drop(ready_, later);
+        drop(presenting_, later);
+        drop(shown_, later);
+    }
+    for (auto &kv : shared_) {
+        drmModeRmFB(fd_, kv.second.fb);
+        drm_gem_close gc{};
+        gc.handle = kv.second.handle;
+        drmIoctl(fd_, DRM_IOCTL_GEM_CLOSE, &gc);
+    }
+    shared_.clear();
+    for (auto &f : later) f();
     free_frames();
     free_dumb(black_);
     drmDropMaster(fd_);
@@ -331,7 +347,7 @@ bool Hdmi::next_mode() {
 bool Hdmi::make_frames(int w, int h) {
     free_frames();
     frames_.assign(kFrames, Buf{});
-    state_.assign(kFrames, State::Free);
+    busy_.assign(kFrames, false);
     // One buffer per frame: Y, then U and V at half the pitch. A width of
     // 64s keeps every plane's rows aligned for the display.
     uint32_t aw = (static_cast<uint32_t>(w) + 63) & ~63u;
@@ -357,40 +373,56 @@ bool Hdmi::make_frames(int w, int h) {
 void Hdmi::free_frames() {
     for (auto &b : frames_) free_dumb(b);
     frames_.clear();
-    state_.clear();
+    busy_.clear();
     frame_w_ = frame_h_ = 0;
+}
+
+void Hdmi::drop(std::optional<Item> &it, std::vector<std::function<void()>> &later) {
+    if (!it) return;
+    if (it->own >= 0 && static_cast<size_t>(it->own) < busy_.size()) busy_[static_cast<size_t>(it->own)] = false;
+    if (it->done) later.push_back(std::move(it->done));
+    it.reset();
+}
+
+void Hdmi::set_ready(Item it, std::vector<std::function<void()>> &later) {
+    drop(ready_, later); // never shown: a newer one came
+    ready_ = std::move(it);
+    cv_.notify_all();
 }
 
 void Hdmi::put(const uint8_t *const data[3], const int linesize[3], int w, int h) {
     if (w <= 0 || h <= 0 || (w | h) & 1) return;
+    std::vector<std::function<void()>> later;
     std::unique_lock<std::mutex> lk(mu_);
     if (!open_) return;
     if (w != frame_w_ || h != frame_h_) {
-        // A new size: only at the start, or when the PC changes it. Wait
-        // for the display to let go of the old frames.
-        cv_.wait(lk, [&] {
-            return !open_ || std::none_of(state_.begin(), state_.end(), [](State s) { return s == State::Presenting; });
-        });
+        // A new size: at the start, or when the PC or the decoder
+        // changes it. Our old buffers go once the TV lets go of them.
+        cv_.wait(lk, [&] { return !open_ || !presenting_; });
         if (!open_) return;
         show_black();
+        drop(shown_, later);
+        if (ready_ && ready_->own >= 0) drop(ready_, later);
         if (!make_frames(w, h)) {
             logf("hdmi: no video memory for %dx%d frames", w, h);
             free_frames();
             open_ = false; // the TV stays black; the panel says so
             error_ = ENOMEM;
             lk.unlock();
+            for (auto &f : later) f();
             changed();
             return;
         }
     }
-    auto it = std::find(state_.begin(), state_.end(), State::Free);
-    if (it == state_.end()) it = std::find(state_.begin(), state_.end(), State::Ready); // drop the older
-    if (it == state_.end()) return;
-    size_t i = static_cast<size_t>(it - state_.begin());
-    state_[i] = State::Filling;
+    auto it = std::find(busy_.begin(), busy_.end(), false);
+    if (it == busy_.end()) return; // the TV is behind: skip this one
+    size_t i = static_cast<size_t>(it - busy_.begin());
+    busy_[i] = true;
     filling_++;
     Buf &b = frames_[i];
     lk.unlock();
+    for (auto &f : later) f();
+    later.clear();
 
     size_t p = b.pitch, hw = static_cast<size_t>(w) / 2;
     uint8_t *y = b.map, *u = b.map + p * static_cast<size_t>(h), *v = u + (p / 2) * static_cast<size_t>(h / 2);
@@ -403,22 +435,73 @@ void Hdmi::put(const uint8_t *const data[3], const int linesize[3], int w, int h
 
     lk.lock();
     filling_--;
-    for (auto &s : state_)
-        if (s == State::Ready) s = State::Free; // never shown: a newer one came
-    state_[i] = State::Ready;
+    if (open_) {
+        Item item;
+        item.fb = b.fb;
+        item.w = w;
+        item.h = h;
+        item.own = static_cast<int>(i);
+        set_ready(std::move(item), later);
+    } else {
+        busy_[i] = false;
+    }
     cv_.notify_all();
+    lk.unlock();
+    for (auto &f : later) f();
+}
+
+bool Hdmi::put_shared(int dmabuf, uint64_t key, int w, int h, int pitch, int rows, std::function<void()> done) {
+    if (dmabuf < 0 || w <= 0 || h <= 0 || (w | h) & 1 || pitch <= 0 || rows < h) return false;
+    std::vector<std::function<void()>> later;
+    std::unique_lock<std::mutex> lk(mu_);
+    if (!open_) return false;
+    auto sh = shared_.find(key);
+    if (sh == shared_.end()) {
+        // The decoder's buffer, made a framebuffer once.
+        Shared s;
+        if (drmPrimeFDToHandle(fd_, dmabuf, &s.handle) != 0) {
+            static bool told = false;
+            if (!told) logf("hdmi: can't take the decoder's pictures: %s", strerror(errno));
+            told = true;
+            return false;
+        }
+        uint32_t p = static_cast<uint32_t>(pitch), r = static_cast<uint32_t>(rows);
+        uint32_t handles[4] = {s.handle, s.handle, s.handle, 0};
+        uint32_t pitches[4] = {p, p / 2, p / 2, 0};
+        uint32_t offsets[4] = {0, p * r, p * r + (p / 2) * (r / 2), 0};
+        if (drmModeAddFB2(fd_, static_cast<uint32_t>(w), static_cast<uint32_t>(h), DRM_FORMAT_YUV420, handles, pitches,
+                          offsets, &s.fb, 0) != 0) {
+            static bool told = false;
+            if (!told) logf("hdmi: the display refused the decoder's pictures: %s", strerror(errno));
+            told = true;
+            drm_gem_close gc{};
+            gc.handle = s.handle;
+            drmIoctl(fd_, DRM_IOCTL_GEM_CLOSE, &gc);
+            return false;
+        }
+        sh = shared_.emplace(key, s).first;
+    }
+    Item item;
+    item.fb = sh->second.fb;
+    item.w = w;
+    item.h = h;
+    item.done = std::move(done);
+    set_ready(std::move(item), later);
+    lk.unlock();
+    for (auto &f : later) f();
+    return true;
 }
 
 void Hdmi::present_loop() {
     std::unique_lock<std::mutex> lk(mu_);
     int last_error = 0;
     for (;;) {
-        cv_.wait(lk, [&] { return quit_ || std::find(state_.begin(), state_.end(), State::Ready) != state_.end(); });
+        cv_.wait(lk, [&] { return quit_ || ready_.has_value(); });
         if (quit_) break;
-        size_t i = static_cast<size_t>(std::find(state_.begin(), state_.end(), State::Ready) - state_.begin());
-        state_[i] = State::Presenting;
-        uint32_t fb = frames_[i].fb;
-        Place pl = place(frame_w_, frame_h_, mode_w_, mode_h_, fill_);
+        presenting_ = std::move(ready_);
+        ready_.reset();
+        uint32_t fb = presenting_->fb;
+        Place pl = place(presenting_->w, presenting_->h, mode_w_, mode_h_, fill_);
         lk.unlock();
         // Waits for the TV's refresh: here, not in the decoder.
         int r = drmModeSetPlane(fd_, plane_, crtc_, fb, 0, pl.dx, pl.dy, static_cast<uint32_t>(pl.dw),
@@ -426,37 +509,34 @@ void Hdmi::present_loop() {
                                 static_cast<uint32_t>(pl.sy) << 16, static_cast<uint32_t>(pl.sw) << 16,
                                 static_cast<uint32_t>(pl.sh) << 16);
         int e = r != 0 ? errno : 0;
+        std::vector<std::function<void()>> later;
+        bool tell = false;
         lk.lock();
         if (e) {
-            state_[i] = State::Free;
+            drop(presenting_, later);
             if (e != last_error) logf("hdmi: the display refused a frame: %s", strerror(e));
             // Over the display hardware's budget: a smaller mode costs less.
             bool retry = e == ENOSPC && next_mode();
-            if (!shown_.load() && e != last_error) {
+            if (!shown_count_.load() && e != last_error) {
                 error_ = e;
-                lk.unlock();
-                changed();
-                lk.lock();
+                tell = true;
             }
-            last_error = e;
-            if (retry) {
-                last_error = 0;
-                lk.unlock();
-                changed(); // the mode the panel names
-                lk.lock();
-            }
+            last_error = retry ? 0 : e;
+            if (retry) tell = true; // the mode the panel names
         } else {
-            for (auto &s : state_)
-                if (s == State::Shown) s = State::Free;
-            state_[i] = State::Shown;
-            if (shown_++ == 0) {
+            drop(shown_, later);
+            shown_ = std::move(presenting_);
+            presenting_.reset();
+            if (shown_count_++ == 0) {
                 error_ = 0;
-                lk.unlock();
-                changed();
-                lk.lock();
+                tell = true;
             }
         }
         cv_.notify_all();
+        lk.unlock();
+        for (auto &f : later) f();
+        if (tell) changed();
+        lk.lock();
     }
 }
 

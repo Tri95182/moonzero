@@ -191,15 +191,17 @@ impl Pcs {
 }
 
 /// The 16:9 sizes the PC can send. The panel is 320x170: a bigger stream is
-/// sharper scaled down, and costs more to decode.
-pub const SIZES: [(u32, u32, &str); 4] = [
+/// sharper scaled down, and costs more to decode. 1920x1080 is for a TV,
+/// with the hardware decoder.
+pub const SIZES: [(u32, u32, &str); 5] = [
     (320, 180, "320 x 180"),
     (640, 360, "640 x 360"),
     (854, 480, "854 x 480"),
     (1280, 720, "1280 x 720"),
+    (1920, 1080, "1920 x 1080"),
 ];
 /// Bitrates in kbps; 0 is automatic.
-pub const RATES: [u32; 6] = [0, 500, 1000, 2000, 4000, 8000];
+pub const RATES: [u32; 8] = [0, 500, 1000, 2000, 4000, 8000, 12000, 20000];
 
 /// What the keys are when a stream starts. Fn+Space goes through them.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -250,6 +252,8 @@ pub struct StreamSettings {
     pub fill: bool,
     pub sound: bool,
     pub pc_sound: bool,
+    /// The VideoCore's decoder, where it answers; else software.
+    pub hw: bool,
     /// Start on the TV through HDMI, when one is plugged in.
     pub hdmi: bool,
     pub start: Start,
@@ -266,6 +270,7 @@ impl Default for StreamSettings {
             fill: true,
             sound: true,
             pc_sound: false,
+            hw: true,
             hdmi: false,
             start: Start::Keyboard,
             air: 2,
@@ -299,6 +304,9 @@ impl StreamSettings {
         if let Some(v) = s.get_bool("moonzero.hdmi") {
             self.hdmi = v;
         }
+        if let Some(v) = s.get_bool("moonzero.hw") {
+            self.hw = v;
+        }
         if let Some(v) = s.get_str("moonzero.start") {
             self.start = Start::ALL.into_iter().find(|m| m.word() == v).unwrap_or(Start::Keyboard);
         } else if s.get_bool("moonzero.mouse") == Some(true) {
@@ -319,6 +327,7 @@ impl StreamSettings {
         s.set_bool("moonzero.sound", self.sound);
         s.set_bool("moonzero.pc_sound", self.pc_sound);
         s.set_bool("moonzero.hdmi", self.hdmi);
+        s.set_bool("moonzero.hw", self.hw);
         s.set_str("moonzero.start", self.start.word());
         s.set_str("moonzero.air", AIR[self.air].0);
     }

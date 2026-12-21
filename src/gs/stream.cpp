@@ -154,7 +154,11 @@ private:
 
 int auto_bitrate(int width, int height, int fps) {
     long px = static_cast<long>(width) * height;
-    int base = px <= 320L * 180 ? 600 : px <= 640L * 360 ? 1000 : px <= 854L * 480 ? 1500 : 5000;
+    int base = px <= 320L * 180   ? 600
+               : px <= 640L * 360 ? 1000
+               : px <= 854L * 480 ? 1500
+               : px <= 1280L * 720 ? 5000
+                                   : 10000;
     return static_cast<int>(base * (fps / 30.0));
 }
 
@@ -203,7 +207,7 @@ int run_stream(const StreamOptions &o) {
         say("error", one_line(err));
         return 1;
     }
-    Video video(screen, o.fit);
+    Video video(screen, o.fit, o.hw);
     Video::use(&video);
 
     STREAM_CONFIGURATION cfg;
@@ -334,6 +338,22 @@ int run_stream(const StreamOptions &o) {
 
     std::string end = "stopped";
     bool ok = true;
+    // Once a second: the decoder and its speed, for the panel's HDMI note
+    // and, every ten, the log.
+    int64_t stats_at = now_ms() + 1000;
+    int stats_frames = video.frames(), stats_n = 0;
+    auto stats = [&] {
+        int fps = video.frames() - stats_frames;
+        stats_frames = video.frames();
+        double ms = video.take_latency_ms();
+        std::string line = std::string(video.hardware() ? "HARDWARE" : "SOFTWARE") + " DECODE  " +
+                           std::to_string(fps) + " FPS  " + std::to_string(static_cast<int>(ms + 0.5)) + " MS";
+        video.set_stats_line(line);
+        if (++stats_n % 10 == 0)
+            logf("%s decoding, %d fps, %.1f ms a frame", video.hardware() ? "hardware" : "software", fps, ms);
+    };
+    say("decoder", video.hardware() ? "hardware" : "software");
+
     std::vector<pollfd> p;
     while (!g_stop && !quit) {
         p.clear();
@@ -344,7 +364,7 @@ int run_stream(const StreamOptions &o) {
         // Sleep until a key, the label's end, the pointer's next step, or
         // a look for devices plugged in.
         int64_t wake_at = label_until > 0 ? label_until : -1;
-        for (int64_t t : {input.next_tick(), devices.next_wake()})
+        for (int64_t t : {input.next_tick(), devices.next_wake(), stats_at})
             if (t >= 0 && (wake_at < 0 || t < wake_at)) wake_at = t;
         int timeout = wake_at < 0 ? -1 : static_cast<int>(std::max<int64_t>(0, wake_at - now_ms()));
         int pr = poll(p.data(), static_cast<nfds_t>(p.size()), timeout);
@@ -353,6 +373,10 @@ int run_stream(const StreamOptions &o) {
         devices.tick(now_ms());
         devices.apply_rumble();
         if (g_hdmi_changed.exchange(false)) video.redraw(); // the panel's note
+        if (now_ms() >= stats_at) {
+            stats();
+            stats_at = now_ms() + 1000;
+        }
         if (p[0].revents) {
             char drain[64];
             while (read(g_wake[0], drain, sizeof drain) > 0) {
@@ -411,10 +435,11 @@ int run_stream(const StreamOptions &o) {
     devices.release_all();
     g_devices = nullptr;
     video.set_shown(false);
-    LiStopConnection();
-    Video::use(nullptr);
+    // The TV gives the decoder's pictures back before the decoder goes.
     video.set_hdmi(nullptr);
     hdmi.close();
+    LiStopConnection();
+    Video::use(nullptr);
     logf("decoded %d frames", video.frames());
     say(ok ? "end" : "error", one_line(end));
     return ok ? 0 : 1;

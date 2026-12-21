@@ -48,7 +48,9 @@ and unzip it here.
   controller events; `tests/devices_test.cpp` feeds it by hand.
 - HDMI (`src/gs/hdmi.*`) drives the DRM card whose driver is `vc4`
   (libdrm): the decoded YUV 4:2:0 frames on the primary plane, which the
-  display hardware scales, handed over by a thread of its own. Keep it
+  display hardware scales, handed over by a thread of its own: software
+  frames copied into our own buffers, hardware ones as the decoder's
+  dma-bufs. Close HDMI before the decoder goes (`run_stream`'s end). Keep it
   one layer: vc4's load tracker refuses more than 240 M HVS cycles a
   second, a scaled YUV plane costs 3 x screen area x refresh / 2, and a
   YUV overlay over a black primary at 1920x1200@60 is past it (0.3.0's
@@ -56,6 +58,15 @@ and unzip it here.
   (`Hdmi::modes_to_try`), and an ENOSPC tries a smaller one. The panel
   shows a note with the mode and any refusal (`Video::draw_hdmi_note`).
   `moonzero-gs hdmi` shows colour bars by the same path, from a terminal.
+- Hardware decoding (`src/gs/v4l2dec.*`): a stateful V4L2 M2M client of
+  the VideoCore's H.264 decoder (`bcm2835-codec`, found by abilities, not
+  by /dev/video10). Access units in on OUTPUT, I420 pictures out on
+  CAPTURE once `V4L2_EVENT_SOURCE_CHANGE` gives the size; each picture's
+  buffer is also exported as a dma-buf, which HDMI shows without a copy
+  (`Hdmi::put_shared`) and hands back with `HwDecoder::release(key)`.
+  `Video` falls back to FFmpeg on any failure, or with no picture in 90
+  frames. `moonzero-gs decode-test` decodes the built-in second of 1080p
+  (`src/gs/testclip.bin`, `.incbin`ed by `testclip.cpp`) both ways.
 - moonlight-common-c is fetched at a pinned commit by `build.sh`.
 
 ## Rules for this app

@@ -45,6 +45,8 @@ struct Address {
 std::optional<Address> parse_address(std::string_view s);
 
 int64_t now_ms();
+// The same clock in microseconds.
+int64_t now_us();
 
 // Moonlight's log lines, to stderr (the journal), never to stdout where
 // the app reads answers.

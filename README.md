@@ -9,12 +9,12 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.3.1, GPL-3.0-or-later, by Tri Nguyen.
+0.4.0, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
-> CardputerZero, with the keyboard. New in 0.3.0 and tested only on a PC:
-> HDMI, and USB keyboards, mice and gamepads. The air mouse (0.2.0) is
-> tested against a pretend gyro.
+> CardputerZero, with the keyboard, on the panel and on HDMI. New in 0.4.0
+> and not yet tried on the device: hardware decoding and 1920 x 1080. USB
+> devices (0.3.0) and the air mouse (0.2.0) are tested only on a PC.
 
 ## What you need
 
@@ -46,7 +46,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.3.1_arm64.deb
+sudo apt install ./moonzero_0.4.0_arm64.deb
 ```
 
 ## Build
@@ -73,7 +73,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.3.1_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.4.0_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -152,9 +152,10 @@ streaming: the picture moves to the TV, scaled to it by the display
 hardware, and the panel says how to bring it back. Ctrl+Alt+N again
 returns it. **Show on: HDMI** in Stream settings starts there. The PC's
 sound still plays on the CardputerZero. The stream keeps its size: for a
-sharper picture on a TV, set Size to 1280 x 720, which the CardputerZero
-works harder to decode. If Gh0st's Desktop is open on the TV, close it
-first: one program drives the TV at a time.
+sharp picture on a TV, set Size to 1920 x 1080 or 1280 x 720. If Gh0st's
+Desktop is open on the TV, close it first: one program drives the TV at a
+time. On HDMI the panel also shows the decoder and its speed:
+`HARDWARE DECODE 30 FPS 8 MS`.
 
 If the TV stays black, the panel shows the TV's mode and the display's
 error. To test the TV without a stream, run this in a terminal on the
@@ -162,6 +163,18 @@ CardputerZero; it shows colour bars and says what the display did:
 
 ```sh
 /usr/share/APPLaunch/bin/moonzero-gs hdmi
+```
+
+**Hardware decoding.** The CardputerZero's chip has its own H.264
+decoder, good for 1920 x 1080 at 30 fps, which moonzero uses when it
+answers; on HDMI its pictures go to the TV without a copy. Where it
+doesn't answer, software decoding takes over by itself, which manages
+about 1280 x 720 at 30 fps. To see what this device does, run this in a
+terminal with moonzero closed: it decodes a second of 1080p both ways and
+says how fast each went (`--hdmi 1` shows the hardware's pictures on a TV):
+
+```sh
+/usr/share/APPLaunch/bin/moonzero-gs decode-test
 ```
 
 **USB and Bluetooth devices** go to the PC as they are, while the stream
@@ -185,9 +198,10 @@ closes the app there, as Esc held does.
 
 | Setting | Default | |
 |---|---|---|
-| Size | 640 x 360 | What the PC sends. Bigger is sharper and costs more to decode |
+| Size | 640 x 360 | What the PC sends: 320 x 180 to 1920 x 1080. Bigger is sharper and costs more to decode |
 | Frame rate | 30 fps | 60 is smoother on a strong Wi-Fi link |
-| Bitrate | Auto | About 1 Mbps at 640 x 360, 30 fps. Lower it on weak Wi-Fi |
+| Bitrate | Auto | About 1 Mbps at 640 x 360, 5 at 1280 x 720, 10 at 1920 x 1080, 30 fps. Lower it on weak Wi-Fi |
+| Hardware decoding | On | The chip's video decoder; software takes over where it doesn't answer |
 | Picture | Fill | Fill crops the sides of a wide picture; Whole shows it all with bars |
 | Sound | On | |
 | Sound on the PC too | Off | |
@@ -206,9 +220,8 @@ closes the app there, as Esc held does.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.3.1
+## Limits of 0.4.0
 
-- Software H.264 decoding on the CPU; no hardware decoder yet.
 - No finding PCs on the network by themselves (add them by address), no
   HEVC, AV1 or HDR.
 - On HDMI the sound stays on the CardputerZero, and the stream keeps the

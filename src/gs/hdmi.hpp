@@ -29,7 +29,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -59,9 +61,16 @@ public:
     // shown at the TV's next refresh. From the decoder's thread.
     void put(const uint8_t *const data[3], const int linesize[3], int w, int h);
 
+    // A hardware decoder's picture, shown as it is, without a copy: an
+    // I420 dma-buf of `rows` rows at `pitch` bytes, w x h of it showing.
+    // `key` names the buffer, which keeps its display framebuffer from one
+    // frame to the next. `done` is called, from any thread, once the TV no
+    // longer needs it. False if the display can't take it: copy instead.
+    bool put_shared(int dmabuf, uint64_t key, int w, int h, int pitch, int rows, std::function<void()> done);
+
     // Frames the TV has shown, and the display's last refusal (an errno,
     // 0 for none).
-    int shown() const { return shown_.load(); }
+    int shown() const { return shown_count_.load(); }
     int error() const { return error_.load(); }
     // For the panel, in the label font's letters: "TV 1920X1200 60HZ",
     // and why there's no picture if the display refuses it.
@@ -91,7 +100,14 @@ private:
         uint8_t *map = nullptr;
         size_t size = 0;
     };
-    enum class State { Free, Filling, Ready, Presenting, Shown };
+    // A frame on its way to the TV: one of our own buffers (own >= 0), or
+    // a decoder's, given back with done.
+    struct Item {
+        uint32_t fb = 0;
+        int w = 0, h = 0;
+        int own = -1;
+        std::function<void()> done;
+    };
 
     bool make_dumb(uint32_t w, uint32_t h, uint32_t bpp, Buf &b);
     void free_dumb(Buf &b);
@@ -101,6 +117,10 @@ private:
     bool next_mode();
     void present_loop();
     void changed();
+    // An item the TV is done with: our buffer is free again, a decoder's
+    // goes on `later`, to call once unlocked.
+    void drop(std::optional<Item> &it, std::vector<std::function<void()>> &later);
+    void set_ready(Item it, std::vector<std::function<void()>> &later);
 
     int fd_ = -1;
     uint32_t crtc_ = 0, conn_ = 0, plane_ = 0;
@@ -117,11 +137,17 @@ private:
     bool open_ = false;
     bool quit_ = false;
     int filling_ = 0; // put() calls copying now, outside the lock
-    int frame_w_ = 0, frame_h_ = 0;
-    std::vector<Buf> frames_;
-    std::vector<State> state_;
+    int frame_w_ = 0, frame_h_ = 0; // our own buffers' size
+    std::vector<Buf> frames_;       // our own buffers, for copies
+    std::vector<bool> busy_;        // ...in use: filling, or an item
+    std::optional<Item> ready_, presenting_, shown_;
+    // Decoders' buffers as framebuffers, by key.
+    struct Shared {
+        uint32_t handle = 0, fb = 0;
+    };
+    std::map<uint64_t, Shared> shared_;
     std::thread thread_;
-    std::atomic<int> shown_{0};
+    std::atomic<int> shown_count_{0};
     std::atomic<int> error_{0};
     std::function<void()> on_change_;
 };

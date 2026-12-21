@@ -1,10 +1,10 @@
 // moonzero-gs: decodes the PC's H.264 stream and draws it on the panel.
 //
-// Software decoding with FFmpeg, scaled straight to the panel's size in
-// RGB565. The stream is asked for at a small size (640x360 by default),
-// so a frame is cheap to decode on the CardputerZero's four cores. On HDMI
-// (hdmi.hpp) the frames go to the TV as they come from the decoder, and
-// the panel says how to bring them back.
+// The VideoCore's hardware decoder where it answers (v4l2dec.hpp), else
+// FFmpeg's software decoder; pictures scaled straight to the panel's size
+// in RGB565. On HDMI (hdmi.hpp) the pictures go to the TV as they come
+// from the decoder, the hardware's without a copy, and the panel says how
+// to bring them back.
 //
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -12,11 +12,13 @@
 
 #include "hdmi.hpp"
 #include "screen.hpp"
+#include "v4l2dec.hpp"
 
 #include <Limelight.h>
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -32,7 +34,8 @@ enum class Fit { Fill, Whole };
 
 class Video {
 public:
-    Video(Screen &screen, Fit fit) : screen_(screen), fit_(fit) {}
+    // hw: try the hardware decoder first.
+    Video(Screen &screen, Fit fit, bool hw = false) : screen_(screen), fit_(fit), want_hw_(hw) {}
     ~Video();
 
     // Moonlight's decoder callbacks, through the instance set below.
@@ -43,8 +46,8 @@ public:
     int submit(PDECODE_UNIT du);
     void cleanup();
 
-    // Decodes one packet of Annex B data, as a decode unit would carry.
-    // For tests.
+    // Decodes one packet of Annex B data, as a decode unit would carry, in
+    // software. For tests.
     int decode(const uint8_t *data, size_t len);
 
     // Shown: frames go to the panel. Hidden while the app draws over it.
@@ -58,11 +61,22 @@ public:
     void redraw();
 
     int frames() const { return frames_; }
+    // Whether the hardware decodes now, and the mean time from a frame
+    // going in to its picture coming out since the last call, in ms.
+    bool hardware() const { return hardware_.load(); }
+    double take_latency_ms();
+    // A line for the panel's HDMI note: the decoder and its speed.
+    void set_stats_line(const std::string &line);
 
 private:
-    void scale(AVFrame *f);
+    bool open_software(int width, int height);
+    int decode_unit(const uint8_t *data, size_t len);
+    bool show_hw(const HwFrame &f);
+    void show_soft(AVFrame *f);
+    void scale(const uint8_t *const data[], const int linesize[], int w, int h, int fmt);
     void present_locked();
     void draw_hdmi_note();
+    void add_latency(double ms);
 
     Screen &screen_;
     Fit fit_;
@@ -80,8 +94,16 @@ private:
     bool shown_ = false;
     bool have_frame_ = false;
     std::string label_;
+    std::string stats_line_;
     std::atomic<Hdmi *> hdmi_{nullptr};
     std::atomic<int> frames_{0};
+    bool want_hw_;
+    std::shared_ptr<HwDecoder> hw_; // the decoder's thread's alone
+    std::atomic<bool> hardware_{false};
+    int hw_errors_ = 0;
+    int width_ = 0, height_ = 0; // the stream's
+    std::atomic<int64_t> lat_us_{0};
+    std::atomic<int> lat_n_{0};
 };
 
 } // namespace mz

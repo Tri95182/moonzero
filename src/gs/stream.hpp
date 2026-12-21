@@ -23,6 +23,7 @@ struct StreamOptions {
     Input::Mode mode = Input::Mode::Keyboard;
     int air = 2; // the air mouse: 0 off, 1 slow, 2 normal, 3 fast
     bool hdmi = false; // start on the TV, if one is plugged in
+    bool hw = true;    // the hardware decoder, where it answers
     int keys_fd = -1; // the app's pipe of keys and commands
     // Tests: draw into a plain file of this size instead of the panel.
     std::string fb_file;
