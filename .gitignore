@@ -1,0 +1,8 @@
+build/
+target/
+third_party/
+.build-cache/
+*.deb
+# The Gh0st app skills come from their own release (see AGENTS.md).
+skills/
+.claude/

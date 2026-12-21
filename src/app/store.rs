@@ -1,0 +1,293 @@
+//! The PCs the user added, the stream settings, and how the app talks to
+//! its helper.
+//
+// Copyright (C) 2026 Tri Nguyen
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use gh0st_app::prelude::*;
+use std::cell::RefCell;
+use std::io::{self, Write};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+/// What the pages share. One thread, so a `RefCell` is enough.
+pub type Shared = Rc<RefCell<State>>;
+
+pub struct State {
+    pub pcs: Pcs,
+    pub stream: StreamSettings,
+}
+
+pub fn shared() -> Shared {
+    Rc::new(RefCell::new(State {
+        pcs: Pcs::default(),
+        stream: StreamSettings::default(),
+    }))
+}
+
+/// The helper's answers: `mz <verb> <args>`. Other lines are its log.
+pub fn parse_line(raw: &str) -> Option<(&str, &str)> {
+    let rest = raw.strip_prefix("mz ")?;
+    let (verb, args) = rest.split_once(' ').unwrap_or((rest, ""));
+    (!verb.is_empty()).then_some((verb, args))
+}
+
+/// A helper line that isn't an answer goes to the journal, as the helper's
+/// own log.
+pub fn log_line(line: &str) {
+    if !line.is_empty() {
+        eprintln!("{line}");
+    }
+}
+
+/// moonzero-gs, beside this program.
+pub fn helper_path() -> String {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("moonzero-gs")))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "/usr/share/APPLaunch/bin/moonzero-gs".into())
+}
+
+/// ~/.config/moonzero, or $XDG_CONFIG_HOME/moonzero.
+pub fn config_dir() -> PathBuf {
+    if let Some(x) = std::env::var_os("XDG_CONFIG_HOME").filter(|x| x.to_string_lossy().starts_with('/')) {
+        return PathBuf::from(x).join("moonzero");
+    }
+    let home = std::env::var_os("HOME").unwrap_or_else(|| "/tmp".into());
+    PathBuf::from(home).join(".config/moonzero")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Unknown,
+    Checking,
+    Offline,
+    Online,
+}
+
+pub struct Pc {
+    /// As the user typed it: "192.168.1.20" or "gamer-pc:47989".
+    pub address: String,
+    /// The PC's own name, once it told us.
+    pub name: String,
+    /// Last known.
+    pub paired: bool,
+    pub reach: Reach,
+    /// The app id running on it, 0 for none.
+    pub running: i64,
+}
+
+impl Pc {
+    pub fn label(&self) -> &str {
+        if self.name.is_empty() { &self.address } else { &self.name }
+    }
+}
+
+const HEADER: &str = "moonzero hosts 1";
+
+/// `~/.config/moonzero/hosts`: a version line, then one PC a line, tab
+/// separated. Written to a temp file beside it and renamed over it.
+#[derive(Default)]
+pub struct Pcs {
+    pub list: Vec<Pc>,
+    /// Set by the pair page: the PC whose apps to show once it closes.
+    pub open_after_pairing: Option<String>,
+}
+
+impl Pcs {
+    pub fn load(&mut self) {
+        self.list.clear();
+        let Ok(text) = std::fs::read_to_string(config_dir().join("hosts")) else {
+            return;
+        };
+        let mut lines = text.lines();
+        // A later version's file: leave it alone and start fresh beside it.
+        if lines.next() != Some(HEADER) {
+            return;
+        }
+        for line in lines.take(64) {
+            let mut f = line.split('\t');
+            let address = f.next().unwrap_or("").to_string();
+            if address.is_empty() || self.find(&address).is_some() {
+                continue;
+            }
+            let name = f.next().unwrap_or("").to_string();
+            let paired = f.next() == Some("1");
+            self.list.push(Pc {
+                address,
+                name,
+                paired,
+                reach: Reach::Unknown,
+                running: 0,
+            });
+        }
+    }
+
+    pub fn save(&self) -> io::Result<()> {
+        let dir = config_dir();
+        std::fs::create_dir_all(&dir)?;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+        let path = dir.join("hosts");
+        let tmp = dir.join("hosts.tmp");
+        let mut out = String::from(HEADER);
+        out.push('\n');
+        let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
+        for pc in &self.list {
+            out.push_str(&format!(
+                "{}\t{}\t{}\n",
+                clean(&pc.address),
+                clean(&pc.name),
+                if pc.paired { 1 } else { 0 }
+            ));
+        }
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.write_all(out.as_bytes())?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, &path)
+    }
+
+    pub fn find(&self, address: &str) -> Option<&Pc> {
+        self.list.iter().find(|p| p.address == address)
+    }
+
+    pub fn find_mut(&mut self, address: &str) -> Option<&mut Pc> {
+        self.list.iter_mut().find(|p| p.address == address)
+    }
+
+    pub fn add(&mut self, address: &str) {
+        if self.find(address).is_none() {
+            self.list.push(Pc {
+                address: address.to_string(),
+                name: String::new(),
+                paired: false,
+                reach: Reach::Unknown,
+                running: 0,
+            });
+        }
+    }
+
+    pub fn remove(&mut self, address: &str) {
+        self.list.retain(|p| p.address != address);
+    }
+
+    pub fn label(&self, address: &str) -> String {
+        self.find(address).map_or(address, |p| p.label()).to_string()
+    }
+
+    /// Saves, and says so if it couldn't.
+    pub fn save_or_warn(&self, cx: &mut Cx) {
+        if let Err(e) = self.save() {
+            eprintln!("moonzero: saving the list of PCs: {e}");
+            cx.toast_tone(Tone::Warning, "Couldn't save the list of PCs");
+        }
+    }
+}
+
+/// The 16:9 sizes the PC can send. The panel is 320x170: a bigger stream is
+/// sharper scaled down, and costs more to decode.
+pub const SIZES: [(u32, u32, &str); 4] = [
+    (320, 180, "320 x 180"),
+    (640, 360, "640 x 360"),
+    (854, 480, "854 x 480"),
+    (1280, 720, "1280 x 720"),
+];
+/// Bitrates in kbps; 0 is automatic.
+pub const RATES: [u32; 6] = [0, 500, 1000, 2000, 4000, 8000];
+
+/// Kept in the shared settings file, under "moonzero.".
+pub struct StreamSettings {
+    pub size: usize,
+    pub fps: u32,
+    pub rate: usize,
+    pub fill: bool,
+    pub sound: bool,
+    pub pc_sound: bool,
+    pub mouse: bool,
+}
+
+impl Default for StreamSettings {
+    fn default() -> Self {
+        StreamSettings {
+            size: 1,
+            fps: 30,
+            rate: 0,
+            fill: true,
+            sound: true,
+            pc_sound: false,
+            mouse: false,
+        }
+    }
+}
+
+impl StreamSettings {
+    pub fn load(&mut self, cx: &mut Cx) {
+        let s = cx.settings();
+        if let Some(v) = s.get_str("moonzero.size")
+            && let Some(i) = SIZES.iter().position(|(w, h, _)| v == format!("{w}x{h}"))
+        {
+            self.size = i;
+        }
+        if let Some(v) = s.get_int("moonzero.fps") {
+            self.fps = if v == 60 { 60 } else { 30 };
+        }
+        if let Some(v) = s.get_int("moonzero.bitrate") {
+            self.rate = RATES.iter().position(|&r| i64::from(r) == v).unwrap_or(0);
+        }
+        if let Some(v) = s.get_bool("moonzero.fill") {
+            self.fill = v;
+        }
+        if let Some(v) = s.get_bool("moonzero.sound") {
+            self.sound = v;
+        }
+        if let Some(v) = s.get_bool("moonzero.pc_sound") {
+            self.pc_sound = v;
+        }
+        if let Some(v) = s.get_bool("moonzero.mouse") {
+            self.mouse = v;
+        }
+    }
+
+    pub fn save(&self, cx: &mut Cx) {
+        let (w, h, _) = SIZES[self.size];
+        let s = cx.settings();
+        s.set_str("moonzero.size", &format!("{w}x{h}"));
+        s.set_int("moonzero.fps", i64::from(self.fps));
+        s.set_int("moonzero.bitrate", i64::from(RATES[self.rate]));
+        s.set_bool("moonzero.fill", self.fill);
+        s.set_bool("moonzero.sound", self.sound);
+        s.set_bool("moonzero.pc_sound", self.pc_sound);
+        s.set_bool("moonzero.mouse", self.mouse);
+    }
+
+    pub fn size_text(&self) -> &'static str {
+        SIZES[self.size].2
+    }
+
+    pub fn rate_text(&self) -> String {
+        match RATES[self.rate] {
+            0 => "Auto".into(),
+            r if r < 1000 => format!("{r} kbps"),
+            r => format!("{} Mbps", r / 1000),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn helper_lines_split_into_verb_and_args() {
+        assert_eq!(parse_line("mz app 1\tDesktop"), Some(("app", "1\tDesktop")));
+        assert_eq!(parse_line("mz ready"), Some(("ready", "")));
+        assert_eq!(parse_line("moonzero-gs: a log line"), None);
+        assert_eq!(parse_line("mz "), None);
+    }
+}

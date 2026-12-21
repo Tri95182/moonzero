@@ -1,0 +1,200 @@
+# moonzero
+
+Streams games and the desktop from your PC to the M5Stack CardputerZero,
+with Moonlight's GameStream protocol. The PC runs
+[Sunshine](https://github.com/LizardByte/Sunshine) or
+[Apollo](https://github.com/ClassicOldSong/Apollo). moonzero shows the PC's
+picture on the 320x170 screen, plays its sound, and turns the keyboard into
+the PC's keyboard or mouse.
+
+It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
+helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
+0.1.0, GPL-3.0-or-later, by Tri Nguyen.
+
+> **Status:** written and tested on a PC against a pretend host
+> (`tests/mock_host.py`) and in the SDK's simulator. Not yet run on a real
+> CardputerZero with a real Sunshine PC.
+
+## What you need
+
+- A PC with Sunshine or Apollo, on the same network as the CardputerZero.
+  Sunshine's installer opens its firewall ports; if yours doesn't, allow
+  TCP 47984 to 47990 and 48010, and UDP 47998 to 48000.
+- Sunshine's LAN encryption mode (Configuration, Network) left at its
+  default, not Mandatory. The CardputerZero's CPU has no AES instructions,
+  so moonzero asks for an unencrypted picture and sound on the local
+  network; your key presses are always encrypted.
+- The CardputerZero on Wi-Fi (2.4 GHz) or Ethernet.
+
+## Install
+
+On the CardputerZero, in a terminal (or over SSH):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Tri95182/moonzero/main/tools/install.sh | bash
+```
+
+It downloads the newest build from this repository's
+[latest release](https://github.com/Tri95182/moonzero/releases/tag/latest),
+checks its SHA-256, and installs it with apt, which asks for your password
+and brings FFmpeg's decoder libraries, Opus and the PulseAudio client if
+the system lacks them. Run the same line again to update. moonzero appears
+on the home screen.
+
+To install a `.deb` you built or downloaded yourself, copy it to the
+CardputerZero, then:
+
+```sh
+sudo apt install ./moonzero_0.1.0_arm64.deb
+```
+
+## Build
+
+**On GitHub.** Every push builds the `.deb` on a native arm64 runner, in
+a Debian trixie container, runs the tests and `gh0st-app-check`
+(`.github/workflows/build.yml`). The `.deb` is in each run's Artifacts,
+and every build of `main` replaces the files of the `latest` release,
+which the install line above downloads. Each build's version ends in
+`+ci` and the run number, so apt always sees it as newer.
+
+The app is two programs: `moonzero`, the menus, in Rust on the SDK, built
+as a static binary; and `moonzero-gs`, the C++ helper that pairs, lists
+apps and runs the stream, built against Debian trixie's libraries for
+arm64.
+
+**With Docker** (Windows, Mac or Linux). On Windows, in PowerShell, in this
+folder:
+
+```powershell
+docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh scripts/build-in-container.sh
+```
+
+On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
+Rust and builds the SDK under arm64 emulation, which takes a while; Rust
+and the build are kept in `.build-cache/` for later runs. You get
+`moonzero_0.1.0_arm64.deb`, checked with `gh0st-app-check`.
+
+**On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
+
+```sh
+sudo apt install g++ pkg-config git libssl-dev libavcodec-dev libavutil-dev \
+  libswscale-dev libopus-dev libpulse-dev libexpat1-dev dpkg-dev
+rustup target add aarch64-unknown-linux-musl   # Rust 1.98 or newer
+./build.sh
+./build-deb.sh
+```
+
+`build.sh` fetches moonlight-common-c at a pinned commit into
+`third_party/` the first time, and gives cargo the device's linker and CPU
+settings (the Rust starter keeps them in `.cargo/config.toml`). `rm -rf
+build` after changing a C++ header.
+
+## Use
+
+1. Press **5** to add your PC by its IP address (or `address:port` if
+   Sunshine uses another port).
+2. moonzero shows a 4-digit PIN. On the PC, open Sunshine's web page
+   (`https://localhost:47990`), choose **PIN**, and type it there.
+3. Pick an app (Desktop, Steam Big Picture, ...). Enter streams it.
+
+On the PC list: **5** adds a PC, **6** checks them again, **7** held
+forgets one, **8** is the menu, with Stream settings. On a PC's apps:
+**6** reloads, **7** held quits the game running on the PC.
+
+While streaming, keys reach the PC as they are pressed and released, so a
+key held down stays held, as for walking in a game:
+
+| Keys | What they do |
+|---|---|
+| Esc | Ends the stream |
+| Fn+Space | Switches between keyboard and mouse |
+| Fn+H | Help; any key afterwards goes back to the stream |
+| **Keyboard mode** | Every key goes to the PC, held as long as you hold it |
+| Fn+Esc | Esc on the PC |
+| Fn+F Z X C | The arrows |
+| Fn+1 to 0, O, P | F1 to F12 |
+| **Mouse mode** | |
+| F Z X C, or the arrows | Move the pointer while held, speeding up; faster with Shift |
+| Space or Enter | The left button; hold it to drag |
+| Bksp | The right button |
+| P | The middle button |
+| R, V | Scroll up, down |
+| Ctrl, Alt, Tab, Fn+Esc, F keys | Still go to the PC, for Ctrl+click and the like |
+
+Hold Esc for 3 seconds to close moonzero, as any app.
+
+### Stream settings
+
+| Setting | Default | |
+|---|---|---|
+| Size | 640 x 360 | What the PC sends. Bigger is sharper and costs more to decode |
+| Frame rate | 30 fps | 60 is smoother on a strong Wi-Fi link |
+| Bitrate | Auto | About 1 Mbps at 640 x 360, 30 fps. Lower it on weak Wi-Fi |
+| Picture | Fill | Fill crops the sides of a wide picture; Whole shows it all with bars |
+| Sound | On | |
+| Sound on the PC too | Off | |
+| Start in | Keyboard | Fn+Space switches in a stream |
+
+## What moonzero keeps, and sends
+
+- It talks only to the PCs you add, on ports Sunshine listens on. No
+  analytics, no other servers.
+- `~/.config/moonzero/hosts`: the PCs you added.
+- `~/.config/moonzero/client/`: this device's pairing certificate and key.
+- `~/.config/moonzero/pins/`: each PC's certificate, learnt while pairing.
+  Every HTTPS request accepts that certificate and no other.
+- All of it is readable only by you (mode 0600 in 0700 folders). The
+  settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
+
+## Limits of 0.1.0
+
+- Software H.264 decoding on the CPU; no hardware decoder yet.
+- No gamepad mode, no finding PCs on the network by themselves (add them by
+  address), no HEVC, AV1 or HDR.
+- Going behind another app (Fn+Tab) or the screen going dark ends the
+  stream; the game keeps running on the PC and resumes when you stream it
+  again.
+
+## How it's built
+
+```
+src/app/      moonzero, in Rust: the pages (PCs, pairing, apps, stream,
+              settings)
+src/gs/       moonzero-gs, in C++: GameStream HTTP with certificate
+              pinning, pairing, the stream, H.264 to the panel, Opus to
+              PulseAudio, keys to keyboard and mouse events
+tests/        a pretend GameStream host, a decoding test, a key test
+scripts/      the Docker build, which GitHub runs too
+tools/        install.sh, the one-line install for the CardputerZero
+.github/      the GitHub build and release
+skills/       the Gh0st app skills (see AGENTS.md)
+```
+
+The stream page starts `moonzero-gs stream` as its job, gives it the screen
+with `hold_screen` once the stream is up, and passes it every key's press,
+repeat and release over a socket pair: it is a raw-key page, which only
+the Rust SDK offers. Esc closes the page, and the SDK sends the helper
+SIGTERM.
+
+### Testing on a PC
+
+```sh
+ONLY=gs ./build.sh                                # the helper alone
+python3 tests/mock_host.py --pin 4321 &           # needs Python's cryptography
+build/moonzero-gs info --host 127.0.0.1
+build/moonzero-gs pair --host 127.0.0.1 --pin 4321
+build/moonzero-gs apps --host 127.0.0.1
+tests/run-mock-test.sh                            # all of the above, checked
+tests/run-decode-test.sh                          # H.264 to the panel, as PNGs
+tests/run-input-test.sh                           # keys to the PC
+TARGET=host ./build.sh                            # the app too, for this PC
+build/moonzero --sim frames < keys.txt            # each frame as a PNG
+```
+
+## Licence
+
+GPL-3.0-or-later (`LICENSE`). moonzero-gs is built on
+[moonlight-common-c](https://github.com/moonlight-stream/moonlight-common-c)
+(GPL-3.0), with ENet and nanors (MIT). The app is built on the Gh0st SDK,
+whose fonts, icons and code are listed in `gh0st-app-NOTICES.txt`, shipped
+in the package. If you share the `.deb`, share this source with it.

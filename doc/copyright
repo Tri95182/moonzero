@@ -1,0 +1,41 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: moonzero
+Upstream-Contact: Tri Nguyen <treeespam@gmail.com>
+
+Files: *
+Copyright: 2026 Tri Nguyen
+License: GPL-3.0-or-later
+
+Files: moonlight-common-c (linked into moonzero-gs)
+Copyright: The Moonlight Game Streaming Project contributors
+License: GPL-3.0-or-later
+Comment: https://github.com/moonlight-stream/moonlight-common-c
+
+Files: enet (inside moonlight-common-c)
+Copyright: 2002-2020 Lee Salzman
+License: MIT
+Comment: The full text is in THIRD-PARTY.txt beside this file.
+
+Files: nanors (inside moonlight-common-c)
+Copyright: 2021 Joseph Calderon
+License: MIT
+Comment: The full text is in THIRD-PARTY.txt beside this file.
+
+Files: the Gh0st app SDK (linked into moonzero)
+Copyright: The Gh0st OS authors, and the authors of its fonts and icons
+License: various
+Comment: Listed in full in gh0st-app-NOTICES.txt beside this file.
+
+License: GPL-3.0-or-later
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+ .
+ On Debian systems, the complete text of the GNU General Public
+ License version 3 can be found in "/usr/share/common-licenses/GPL-3".

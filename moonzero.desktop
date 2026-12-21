@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=moonzero
+Comment=Stream games from your PC
+Exec=/usr/share/APPLaunch/bin/moonzero
+Icon=share/images/moonzero.png
+Terminal=false
+X-Gh0st-SDK=1
+X-Gh0st-Screen=any
+X-Gh0st-Permissions=network

@@ -1,0 +1,354 @@
+//! The stream page.
+//!
+//! moonzero-gs, the C++ helper, runs the stream as this page's job: it
+//! decodes the PC's video onto the panel and plays its sound. This page
+//! gives it the screen (`hold_screen`) once the stream is up, and passes it
+//! every key, its press, repeat and release, over a socket pair: the SDK
+//! owns the keyboard, and a raw-key page gets every key as it is. Esc ends
+//! the stream: the page closes, and the SDK sends the helper SIGTERM.
+//!
+//! The lines it sends, one a key:
+//!
+//! ```text
+//! d CODE CHAR   pressed: Linux input code, and the character it types (0: none)
+//! r CODE CHAR   repeated while held
+//! u CODE        released
+//! x             let go of every key and button
+//! mode          keyboard <-> mouse
+//! show 1|0      draw the stream on the panel, or stop while the app draws
+//! ```
+//
+// Copyright (C) 2026 Tri Nguyen
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use crate::store::{self, SIZES, RATES, Shared};
+use gh0st_app::prelude::*;
+use gh0st_app::{KeyState, RawKey};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+const MODE: u32 = 1;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Connecting,
+    Streaming,
+    Failed,
+}
+
+pub struct Stream {
+    st: Shared,
+    address: String,
+    app_id: i64,
+    title: String,
+    phase: Phase,
+    stage: String,
+    error: String,
+    end: String,
+    /// The helper draws on the panel.
+    held: bool,
+    unpaired: bool,
+    job: Option<Job>,
+    /// Ours: keys and commands to the helper.
+    keys: Option<OwnedFd>,
+    /// The helper's end, until it has started with its own copy.
+    theirs: Option<OwnedFd>,
+}
+
+impl Stream {
+    pub fn new(st: Shared, address: String, app_id: i64, title: String) -> Stream {
+        Stream {
+            st,
+            address,
+            app_id,
+            title,
+            phase: Phase::Connecting,
+            stage: String::new(),
+            error: String::new(),
+            end: String::new(),
+            held: false,
+            unpaired: false,
+            job: None,
+            keys: None,
+            theirs: None,
+        }
+    }
+
+    fn fail(&mut self, why: &str) {
+        self.error = why.to_string();
+        self.phase = Phase::Failed;
+        self.keys = None;
+        self.theirs = None;
+    }
+
+    /// A line to the helper. A full socket drops it: the helper is behind,
+    /// and a late key would be worse than a lost one.
+    fn send(&self, line: &str) {
+        let Some(fd) = &self.keys else {
+            return;
+        };
+        loop {
+            // SAFETY: sends from a live buffer on our own socket.
+            let r = unsafe {
+                libc::send(
+                    fd.as_raw_fd(),
+                    line.as_ptr().cast(),
+                    line.len(),
+                    libc::MSG_NOSIGNAL | libc::MSG_DONTWAIT,
+                )
+            };
+            if r >= 0 || std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                return;
+            }
+        }
+    }
+
+    fn show(&mut self, cx: &mut Cx) {
+        cx.hold_screen(true);
+        self.held = true;
+        self.send("show 1\n");
+    }
+
+    /// Takes the screen back, so Help can show, and lets go of the PC's keys.
+    fn hide(&mut self, cx: &mut Cx) {
+        self.send("x\n");
+        self.send("show 0\n");
+        cx.hold_screen(false);
+        self.held = false;
+    }
+
+    fn ended(&mut self, code: Option<i32>, cx: &mut Cx) {
+        self.job = None;
+        if self.held {
+            cx.hold_screen(false);
+        }
+        self.held = false;
+        cx.keep_awake(false);
+        self.keys = None;
+        self.theirs = None;
+        if self.unpaired {
+            let mut st = self.st.borrow_mut();
+            if let Some(pc) = st.pcs.find_mut(&self.address) {
+                pc.paired = false;
+            }
+            st.pcs.save_or_warn(cx);
+        }
+        if self.error.is_empty() && code != Some(0) && self.end.is_empty() {
+            self.error = if self.phase == Phase::Streaming {
+                "The stream stopped unexpectedly".into()
+            } else {
+                "The stream helper didn't start".into()
+            };
+        }
+        if !self.error.is_empty() {
+            self.phase = Phase::Failed;
+            cx.sound(Sound::Error);
+            return;
+        }
+        // It ended by itself (the app quit on the PC): say why and go back
+        // to the apps.
+        if !self.end.is_empty() && self.end != "stopped" {
+            let why = self.end.clone();
+            cx.toast(&why);
+        }
+        cx.back();
+    }
+}
+
+/// A connected pair of stream sockets, both close-on-exec.
+fn socket_pair() -> std::io::Result<(OwnedFd, OwnedFd)> {
+    let mut fds = [0; 2];
+    // SAFETY: socketpair fills two fds we then own.
+    let r = unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM | libc::SOCK_CLOEXEC, 0, fds.as_mut_ptr()) };
+    if r != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: both fds are new and ours alone.
+    Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
+}
+
+impl Page for Stream {
+    fn title(&self) -> &str {
+        &self.title
+    }
+
+    fn icon(&self) -> &str {
+        "play"
+    }
+
+    fn about(&self) -> &str {
+        "Esc ends the stream.\n\n\
+         Keyboard: every key goes to the PC, held as long as you hold it. Fn+Esc \
+         sends Esc. Fn and F Z X C are the arrows, Fn and 1 to 0 are F1 to F10.\n\n\
+         Mouse: F Z X C or the arrows move the pointer while held, faster with Shift. \
+         Space or Enter is the left button (hold it to drag), Bksp the right one, \
+         P the middle one. R and V scroll.\n\n\
+         Fn+Space switches between keyboard and mouse."
+    }
+
+    // The whole screen, no menu: every key but Esc goes to the PC.
+    fn bars(&self) -> Bars {
+        if self.phase == Phase::Streaming {
+            Bars::none().no_menu()
+        } else {
+            Bars::top().no_menu()
+        }
+    }
+
+    fn raw_keys(&self) -> bool {
+        self.phase == Phase::Streaming && self.held
+    }
+
+    fn commands(&self, c: &mut Commands) {
+        c.group("Stream");
+        c.add(Command::action(MODE, "Switch keyboard and mouse").keys("Fn+Space").keys_only());
+    }
+
+    fn start(&mut self, cx: &mut Cx) {
+        let (ours, theirs) = match socket_pair() {
+            Ok(p) => p,
+            Err(_) => return self.fail("Couldn't start the stream"),
+        };
+        // The helper inherits its end. The SDK starts the job once this hook
+        // returns, so ours closes at the job's first word.
+        // SAFETY: clears close-on-exec on an fd we own.
+        unsafe { libc::fcntl(theirs.as_raw_fd(), libc::F_SETFD, 0) };
+        let st = self.st.borrow();
+        let s = &st.stream;
+        let (w, h, _) = SIZES[s.size];
+        let args = [
+            store::helper_path(),
+            "stream".into(),
+            "--host".into(),
+            self.address.clone(),
+            "--app".into(),
+            self.app_id.to_string(),
+            "--size".into(),
+            format!("{w}x{h}"),
+            "--fps".into(),
+            s.fps.to_string(),
+            "--bitrate".into(),
+            RATES[s.rate].to_string(),
+            "--fit".into(),
+            if s.fill { "fill" } else { "whole" }.into(),
+            "--sound".into(),
+            if s.sound { "1" } else { "0" }.into(),
+            "--pc-sound".into(),
+            if s.pc_sound { "1" } else { "0" }.into(),
+            "--mode".into(),
+            if s.mouse { "mouse" } else { "keyboard" }.into(),
+            "--keys-fd".into(),
+            theirs.as_raw_fd().to_string(),
+        ];
+        drop(st);
+        let argv: Vec<&str> = args.iter().map(String::as_str).collect();
+        self.job = Some(cx.spawn(&argv));
+        self.keys = Some(ours);
+        self.theirs = Some(theirs);
+        cx.keep_awake(true);
+    }
+
+    fn stop(&mut self, cx: &mut Cx) {
+        self.send("x\n");
+        if self.held {
+            cx.hold_screen(false);
+        }
+        self.held = false;
+        cx.keep_awake(false);
+        self.keys = None;
+        self.theirs = None;
+    }
+
+    // Going behind (Fn+Tab, the lock, a dark screen) ends the stream: the OS
+    // stops the app there, and the PC would drop it anyway.
+    fn front(&mut self, front: bool, cx: &mut Cx) {
+        if !front && matches!(self.phase, Phase::Connecting | Phase::Streaming) {
+            self.send("x\n");
+            cx.back();
+        }
+    }
+
+    // Help comes over the page: let go of the PC's keys and show it.
+    fn covered(&mut self, cx: &mut Cx) {
+        if self.phase == Phase::Streaming && self.held {
+            self.hide(cx);
+        }
+    }
+
+    fn raw(&mut self, key: &RawKey, _: &mut Cx) {
+        let ch = key.text.map_or(0, u32::from);
+        let line = match key.state {
+            KeyState::Press => format!("d {} {ch}\n", key.code),
+            KeyState::Repeat => format!("r {} {ch}\n", key.code),
+            KeyState::Release => format!("u {}\n", key.code),
+        };
+        self.send(&line);
+    }
+
+    // Keys while the stream is behind Help: the first one brings it back.
+    fn key(&mut self, _: Key, cx: &mut Cx) {
+        if self.phase == Phase::Streaming && !self.held {
+            self.show(cx);
+        }
+    }
+
+    fn command(&mut self, id: u32, _: Step, cx: &mut Cx) {
+        if self.phase != Phase::Streaming {
+            return;
+        }
+        if !self.held {
+            self.show(cx);
+        }
+        if id == MODE {
+            self.send("mode\n");
+        }
+    }
+
+    fn job(&mut self, job: Job, event: JobEvent, cx: &mut Cx) {
+        if self.job != Some(job) {
+            return;
+        }
+        self.theirs = None; // the helper runs, with its own copy
+        let line = match event {
+            JobEvent::Done(code) => return self.ended(code, cx),
+            JobEvent::Line(l) => l,
+            _ => return,
+        };
+        let Some((verb, args)) = store::parse_line(&line) else {
+            store::log_line(&line);
+            return;
+        };
+        match verb {
+            "stage" => self.stage = args.to_string(),
+            "ready" => {
+                self.phase = Phase::Streaming;
+                self.show(cx);
+            }
+            "error" => self.error = args.to_string(),
+            "end" => self.end = args.to_string(),
+            "unpaired" => self.unpaired = true,
+            "note" => eprintln!("moonzero: {args}"),
+            _ => {}
+        }
+    }
+
+    fn draw(&self, ui: &mut Ui) {
+        match self.phase {
+            Phase::Connecting => {
+                let note = if self.stage.is_empty() { "Connecting to the PC" } else { &self.stage };
+                ui.notice("monitor", None, &format!("Starting {}", self.title), note, &[("Esc", "cancel")]);
+            }
+            Phase::Streaming => {
+                ui.notice("pause", None, "Stream paused", "Any key goes back to it.", &[("Esc", "end it")]);
+            }
+            Phase::Failed => {
+                ui.notice(
+                    "triangle-alert",
+                    Some(Tone::Warning),
+                    "The stream stopped",
+                    &self.error,
+                    &[("Esc", "back")],
+                );
+            }
+        }
+    }
+}

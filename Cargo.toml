@@ -1,0 +1,32 @@
+[package]
+name = "moonzero"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "GPL-3.0-or-later"
+authors = ["Tri Nguyen <treeespam@gmail.com>"]
+description = "Streams games from a PC with Moonlight's GameStream protocol, on the CardputerZero"
+publish = false
+autobins = false
+
+# The menu app. The stream itself runs in moonzero-gs, the C++ helper in
+# src/gs, which build.sh builds.
+[[bin]]
+name = "moonzero"
+path = "src/app/main.rs"
+
+[dependencies]
+gh0st-app = { git = "https://github.com/therezor/CardPuterZeroOS", branch = "sdk-v1" }
+libc = "0.2"
+
+# Small and stripped for a 512 MB device, as Gh0st's own apps. The SDK is
+# written for panic = "abort": a panic ends the app at once.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+# A project of its own, even when this folder sits inside another one.
+[workspace]
