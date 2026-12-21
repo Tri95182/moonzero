@@ -11,9 +11,9 @@ cd "$(dirname "$0")/.."
 out=${OUT:-${TMPDIR:-/tmp}/moonzero-test}
 mkdir -p "$out"
 PKG_CONFIG=${PKG_CONFIG:-pkg-config}
-deps="libavcodec libavutil libswscale"
+deps="libavcodec libavutil libswscale libdrm"
 ${CXX:-c++} -O2 -std=c++17 -Wall -Ithird_party/moonlight-common-c/src $($PKG_CONFIG --cflags $deps) \
-    tests/decode_test.cpp src/gs/video.cpp src/gs/screen.cpp src/gs/util.cpp \
+    tests/decode_test.cpp src/gs/video.cpp src/gs/hdmi.cpp src/gs/screen.cpp src/gs/util.cpp \
     build/libmoonlight.a $($PKG_CONFIG --libs $deps openssl) -lpthread -o "$out/decode_test"
 ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 \
     -c:v libx264 -profile:v high -tune zerolatency -x264-params slices=4 -pix_fmt yuv420p \

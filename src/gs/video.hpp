@@ -2,16 +2,20 @@
 //
 // Software decoding with FFmpeg, scaled straight to the panel's size in
 // RGB565. The stream is asked for at a small size (640x360 by default),
-// so a frame is cheap to decode on the CardputerZero's four cores.
+// so a frame is cheap to decode on the CardputerZero's four cores. On HDMI
+// (hdmi.hpp) the frames go to the TV as they come from the decoder, and
+// the panel says how to bring them back.
 //
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "hdmi.hpp"
 #include "screen.hpp"
 
 #include <Limelight.h>
 
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -45,8 +49,12 @@ public:
 
     // Shown: frames go to the panel. Hidden while the app draws over it.
     void set_shown(bool shown);
-    // A label in the corner for a moment ("MOUSE"); empty clears it.
+    // A label in the corner for a moment ("MOUSE"); empty clears it. On
+    // HDMI it shows on the panel.
     void set_label(const std::string &text);
+    // Frames to the TV (open), or back to the panel (nullptr).
+    void set_hdmi(Hdmi *hdmi);
+    bool on_hdmi() const { return hdmi_.load() != nullptr; }
     void redraw();
 
     int frames() const { return frames_; }
@@ -54,6 +62,7 @@ public:
 private:
     void scale(AVFrame *f);
     void present_locked();
+    void draw_hdmi_note();
 
     Screen &screen_;
     Fit fit_;
@@ -71,7 +80,8 @@ private:
     bool shown_ = false;
     bool have_frame_ = false;
     std::string label_;
-    int frames_ = 0;
+    std::atomic<Hdmi *> hdmi_{nullptr};
+    std::atomic<int> frames_{0};
 };
 
 } // namespace mz

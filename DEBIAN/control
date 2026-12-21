@@ -1,8 +1,8 @@
 Package: moonzero
-Version: 0.2.0
+Version: 0.3.0
 Architecture: arm64
 Maintainer: Tri Nguyen <treeespam@gmail.com>
-Depends: libc6, libgcc-s1, libstdc++6, libssl3t64, libavcodec61, libavutil59, libswscale8, libopus0, libpulse0, libexpat1
+Depends: libc6, libgcc-s1, libstdc++6, libssl3t64, libavcodec61, libavutil59, libswscale8, libopus0, libpulse0, libexpat1, libdrm2
 Section: APPLaunch
 Priority: optional
 Description: Stream games from your PC with Moonlight's GameStream protocol

@@ -9,11 +9,12 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.2.0, GPL-3.0-or-later, by Tri Nguyen.
+0.3.0, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
-> CardputerZero, with the keyboard. The air mouse is new in 0.2.0 and
-> tested on a PC against a pretend gyro, not yet on the device.
+> CardputerZero, with the keyboard. New in 0.3.0 and tested only on a PC:
+> HDMI, and USB keyboards, mice and gamepads. The air mouse (0.2.0) is
+> tested against a pretend gyro.
 
 ## What you need
 
@@ -45,7 +46,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.2.0_arm64.deb
+sudo apt install ./moonzero_0.3.0_arm64.deb
 ```
 
 ## Build
@@ -72,7 +73,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.2.0_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.3.0_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -107,7 +108,9 @@ key held down stays held, as for walking in a game:
 | Keys | What they do |
 |---|---|
 | Esc | Ends the stream |
-| Fn+Space | Switches: keyboard, mouse, air mouse |
+| Fn+Space, or Ctrl+Alt+M | Switches: keyboard, mouse, air mouse |
+| Ctrl+Alt+N | Moves the picture to a TV on the HDMI port, and back |
+| Ctrl+Alt+Shift+Q | Ends the stream, from any keyboard |
 | Fn+H | Help; any key afterwards goes back to the stream |
 | **Keyboard mode** | Every key goes to the PC, held as long as you hold it |
 | Fn+Esc | Esc on the PC |
@@ -136,7 +139,39 @@ this in a terminal on the CardputerZero and turn it about:
 
 It prints where the pointer would go: left, right, up or down.
 
+Ctrl+Alt+M, N and Shift+Q work on the built-in keyboard and on a USB one,
+in every mode; their letter never reaches the PC. On the built-in
+keyboard, hold Alt, then press Ctrl and the letter.
+
 Hold Esc for 3 seconds to close moonzero, as any app.
+
+### A TV, and USB keyboards, mice and gamepads
+
+**HDMI.** Plug a TV into the HDMI port and press **Ctrl+Alt+N** while
+streaming: the picture moves to the TV, scaled to it by the display
+hardware, and the panel says how to bring it back. Ctrl+Alt+N again
+returns it. **Show on: HDMI** in Stream settings starts there. The PC's
+sound still plays on the CardputerZero. The stream keeps its size: for a
+sharper picture on a TV, set Size to 1280 x 720, which the CardputerZero
+works harder to decode. If Gh0st's Desktop is open on the TV, close it
+first: one program drives the TV at a time.
+
+**USB and Bluetooth devices** go to the PC as they are, while the stream
+runs, plugged in before it starts or during it:
+
+| Device | On the PC |
+|---|---|
+| Keyboard | Every key, Esc and the F keys included |
+| Mouse | Its moves, buttons and wheel, at full speed |
+| Gamepad | An Xbox-style controller, up to four, with rumble where the pad has it. Start+Select+LB+RB held ends the stream |
+
+Xbox, PlayStation, Nintendo Switch Pro and most USB pads work. On Gh0st
+OS, moonzero asks for every input device (`keyboard` permission) the first
+time it opens: allow it, or USB devices stay unseen. On M5's stock
+firmware the user must be in the `input` group, as the default user is.
+
+On Gh0st OS the shell reads a mouse too: a middle or side button held 3 s
+closes the app there, as Esc held does.
 
 ### Stream settings
 
@@ -148,7 +183,8 @@ Hold Esc for 3 seconds to close moonzero, as any app.
 | Picture | Fill | Fill crops the sides of a wide picture; Whole shows it all with bars |
 | Sound | On | |
 | Sound on the PC too | Off | |
-| Start in | Keyboard | Keyboard, mouse or air mouse. Fn+Space switches in a stream |
+| Show on | Screen | The screen here, or a TV on the HDMI port. Ctrl+Alt+N switches in a stream |
+| Start in | Keyboard | Keyboard, mouse or air mouse. Fn+Space or Ctrl+Alt+M switches in a stream |
 | Air mouse | Normal | How far the pointer goes as you turn: Slow, Normal, Fast. Off leaves it out of Fn+Space |
 
 ## What moonzero keeps, and sends
@@ -162,11 +198,14 @@ Hold Esc for 3 seconds to close moonzero, as any app.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.2.0
+## Limits of 0.3.0
 
 - Software H.264 decoding on the CPU; no hardware decoder yet.
-- No gamepad mode, no finding PCs on the network by themselves (add them by
-  address), no HEVC, AV1 or HDR.
+- No finding PCs on the network by themselves (add them by address), no
+  HEVC, AV1 or HDR.
+- On HDMI the sound stays on the CardputerZero, and the stream keeps the
+  size it started with.
+- A gamepad's touchpad, gyro and lights don't reach the PC.
 - Going behind another app (Fn+Tab) or the screen going dark ends the
   stream; the game keeps running on the PC and resumes when you stream it
   again.
@@ -179,9 +218,9 @@ src/app/      moonzero, in Rust: the pages (PCs, pairing, apps, stream,
 src/gs/       moonzero-gs, in C++: GameStream HTTP with certificate
               pinning, pairing, the stream, H.264 to the panel, Opus to
               PulseAudio, keys to keyboard and mouse events, the gyro
-              to the air mouse
+              to the air mouse, USB devices (devices.cpp), HDMI (hdmi.cpp)
 tests/        a pretend GameStream host, a decoding test, a key test,
-              an air mouse test
+              an air mouse test, a USB devices test
 scripts/      the Docker build, which GitHub runs too
 tools/        install.sh, the one-line install for the CardputerZero
 .github/      the GitHub build and release
@@ -206,6 +245,7 @@ tests/run-mock-test.sh                            # all of the above, checked
 tests/run-decode-test.sh                          # H.264 to the panel, as PNGs
 tests/run-input-test.sh                           # keys to the PC
 tests/run-gyro-test.sh                            # the air mouse, on a pretend gyro
+tests/run-devices-test.sh                         # USB keyboards, mice, gamepads, the TV's layout
 TARGET=host ./build.sh                            # the app too, for this PC
 build/moonzero --sim frames < keys.txt            # each frame as a PNG
 ```

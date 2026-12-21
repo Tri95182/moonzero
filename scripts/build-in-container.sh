@@ -23,7 +23,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends gcc g++ pkg-config git curl ca-certificates \
     dpkg-dev python3 binutils libssl-dev libavcodec-dev libavutil-dev libswscale-dev \
-    libopus-dev libpulse-dev libexpat1-dev >/dev/null
+    libopus-dev libpulse-dev libexpat1-dev libdrm-dev >/dev/null
 if [ "${RUN_TESTS:-0}" = 1 ]; then
     apt-get install -y -qq --no-install-recommends python3-cryptography >/dev/null
 fi
@@ -48,6 +48,7 @@ if [ "${RUN_TESTS:-0}" = 1 ]; then
     cargo test --locked --quiet
     tests/run-input-test.sh
     tests/run-gyro-test.sh
+    tests/run-devices-test.sh
     tests/run-mock-test.sh
 fi
 

@@ -40,10 +40,12 @@ impl Page for SettingsPage {
          weak Wi-Fi.\n\n\
          Picture: Fill crops the sides of a picture wider than the screen; Whole shows \
          it all with bars.\n\n\
+         Show on: the screen here, or a TV on the HDMI port. Ctrl+Alt+N switches in a \
+         stream. The PC's sound stays on this device.\n\n\
          Start in: whether the keys start as a keyboard, a mouse or the air mouse. \
-         Fn+Space switches in a stream.\n\n\
+         Fn+Space or Ctrl+Alt+M switches in a stream.\n\n\
          Air mouse: how far the pointer goes as you turn the CardputerZero. Off leaves \
-         it out of Fn+Space. It needs the gyro of the standard CardputerZero; the Lite \
+         it out of the switch. It needs the gyro of the standard CardputerZero; the Lite \
          has none."
     }
 
@@ -62,11 +64,12 @@ impl Page for SettingsPage {
             3 => s.fill = !s.fill,
             4 => s.sound = !s.sound,
             5 => s.pc_sound = !s.pc_sound,
-            6 => {
+            6 => s.hdmi = !s.hdmi,
+            7 => {
                 let i = Start::ALL.iter().position(|&m| m == s.start).unwrap_or(0);
                 s.start = Start::ALL[cycle(i, d, Start::ALL.len())];
             }
-            7 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
+            8 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
             _ => return,
         }
         s.save(cx);
@@ -86,6 +89,7 @@ impl Page for SettingsPage {
                 Row::choice("Picture", if s.fill { "Fill" } else { "Whole" }).icon("images"),
                 Row::toggle("Sound", s.sound).icon("volume-2"),
                 Row::toggle("Sound on the PC too", s.pc_sound).icon("laptop"),
+                Row::choice("Show on", if s.hdmi { "HDMI" } else { "Screen" }).icon("monitor"),
                 Row::choice("Start in", s.start.text()).icon("keyboard"),
                 Row::choice("Air mouse", if self.gyro { AIR[s.air].1 } else { "No gyro" }).icon("mouse-pointer-2"),
             ],

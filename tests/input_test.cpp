@@ -196,6 +196,52 @@ int main() {
     hold_check("mouse: D does nothing", {});
     expect("mouse: D sends nothing", {});
 
+    // Ctrl+Alt+M, Ctrl+Alt+N and Ctrl+Alt+Shift+Q are moonzero's: the
+    // letter never reaches the PC, its release neither.
+    auto check_shortcut = [&](const char *what, mz::Shortcut got, mz::Shortcut want) {
+        if (got != want) {
+            failures++;
+            printf("FAIL %s: shortcut %d, wanted %d\n", what, static_cast<int>(got), static_cast<int>(want));
+        } else {
+            printf("ok   %s\n", what);
+        }
+    };
+    {
+        Input k(Input::Mode::Keyboard);
+        k.press(29, 0, 0); // Ctrl
+        k.press(56, 0, 0); // Alt
+        check_shortcut("Ctrl+Alt+M is the mode", k.press(50, 'm', 0), mz::Shortcut::Mode);
+        k.repeat(50, 'm');
+        k.release(50, 0);
+        check_shortcut("Ctrl+Alt+N is HDMI", k.press(49, 'n', 0), mz::Shortcut::Hdmi);
+        k.release(49, 0);
+        k.release(56, 0);
+        k.release(29, 0);
+        expect("Ctrl+Alt+M and N: only Ctrl and Alt reach the PC",
+               {"down A2 m2", "down A4 m6", "up A4 m2", "up A2 m0"});
+        k.press(29, 0, 0);
+        k.press(56, 0, 0);
+        k.press(42, 0, 0); // Shift
+        check_shortcut("Ctrl+Alt+Shift+Q ends the stream", k.press(16, 'Q', 0), mz::Shortcut::Quit);
+        check_shortcut("Ctrl+Alt+Shift+M is no shortcut", k.press(50, 'M', 0), mz::Shortcut::None);
+        k.release_all();
+        sent.clear();
+        check_shortcut("M alone types", k.press(50, 'm', 0), mz::Shortcut::None);
+        k.release(50, 0);
+        expect("M alone reaches the PC", {"down 4D m0", "up 4D m0"});
+    }
+    {
+        // In the mouse modes Shift is speed, not sent: it still counts.
+        Input m(Input::Mode::Mouse);
+        m.press(29, 0, 0);
+        m.press(56, 0, 0);
+        check_shortcut("mouse mode: Ctrl+Alt+M", m.press(50, 'm', 0), mz::Shortcut::Mode);
+        m.press(42, 0, 0);
+        check_shortcut("mouse mode: Ctrl+Alt+Shift+Q", m.press(16, 'Q', 0), mz::Shortcut::Quit);
+        m.release_all();
+        sent.clear();
+    }
+
     printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

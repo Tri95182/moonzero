@@ -9,7 +9,7 @@
 //   moonzero-gs stream --host ADDR --app ID [--size WxH] [--fps N]
 //                      [--bitrate KBPS] [--fit fill|whole] [--sound 1|0]
 //                      [--pc-sound 1|0] [--mode keyboard|mouse|air]
-//                      [--air off|slow|normal|fast] [--keys-fd N]
+//                      [--air off|slow|normal|fast] [--hdmi 1|0] [--keys-fd N]
 //   moonzero-gs gyro [--seconds N]         in a terminal: is there a gyro, and
 //                                          which way the air mouse goes
 //
@@ -44,7 +44,7 @@ int usage() {
             "  stream: --app ID [--size 640x360] [--fps 30] [--bitrate KBPS]\n"
             "          [--fit fill|whole] [--sound 1|0] [--pc-sound 1|0]\n"
             "          [--mode keyboard|mouse|air] [--air off|slow|normal|fast]\n"
-            "          [--keys-fd N]\n"
+            "          [--hdmi 1|0] [--keys-fd N]\n"
             "       moonzero-gs gyro [--seconds 20]\n");
     return 2;
 }
@@ -267,6 +267,7 @@ int main(int argc, char **argv) {
                  : opt["mode"] == "air" ? Input::Mode::Air
                                         : Input::Mode::Keyboard;
         o.air = air_speed(opt["air"]);
+        o.hdmi = opt["hdmi"] == "1";
         o.keys_fd = opt.count("keys-fd") ? atoi(opt["keys-fd"].c_str()) : -1;
         if (opt.count("fb-file")) {
             o.fb_file = opt["fb-file"];

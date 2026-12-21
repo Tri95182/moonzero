@@ -250,6 +250,8 @@ pub struct StreamSettings {
     pub fill: bool,
     pub sound: bool,
     pub pc_sound: bool,
+    /// Start on the TV through HDMI, when one is plugged in.
+    pub hdmi: bool,
     pub start: Start,
     /// An index into AIR.
     pub air: usize,
@@ -264,6 +266,7 @@ impl Default for StreamSettings {
             fill: true,
             sound: true,
             pc_sound: false,
+            hdmi: false,
             start: Start::Keyboard,
             air: 2,
         }
@@ -293,6 +296,9 @@ impl StreamSettings {
         if let Some(v) = s.get_bool("moonzero.pc_sound") {
             self.pc_sound = v;
         }
+        if let Some(v) = s.get_bool("moonzero.hdmi") {
+            self.hdmi = v;
+        }
         if let Some(v) = s.get_str("moonzero.start") {
             self.start = Start::ALL.into_iter().find(|m| m.word() == v).unwrap_or(Start::Keyboard);
         } else if s.get_bool("moonzero.mouse") == Some(true) {
@@ -312,6 +318,7 @@ impl StreamSettings {
         s.set_bool("moonzero.fill", self.fill);
         s.set_bool("moonzero.sound", self.sound);
         s.set_bool("moonzero.pc_sound", self.pc_sound);
+        s.set_bool("moonzero.hdmi", self.hdmi);
         s.set_str("moonzero.start", self.start.word());
         s.set_str("moonzero.air", AIR[self.air].0);
     }

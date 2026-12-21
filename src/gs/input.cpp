@@ -168,6 +168,16 @@ int speed(int64_t held_ms, bool fast) {
 
 } // namespace
 
+Shortcut shortcut_for(uint16_t code, uint8_t mods) {
+    constexpr uint16_t kQ = 16, kN = 49, kM = 50;
+    if ((mods & (MODIFIER_CTRL | MODIFIER_ALT)) != (MODIFIER_CTRL | MODIFIER_ALT)) return Shortcut::None;
+    bool shift = mods & MODIFIER_SHIFT;
+    if (code == kQ && shift) return Shortcut::Quit;
+    if (code == kM && !shift) return Shortcut::Mode;
+    if (code == kN && !shift) return Shortcut::Hdmi;
+    return Shortcut::None;
+}
+
 uint16_t Input::vk_for_code(uint16_t code) {
     // Letters, by their place on the keyboard: Q W E R T Y U I O P,
     // A S D F G H J K L, Z X C V B N M.
@@ -413,13 +423,23 @@ void Input::set_hold(bool on) {
     if (hold_) hold_(on);
 }
 
-void Input::press(uint16_t code, uint32_t ch, int64_t now) {
+Shortcut Input::press(uint16_t code, uint32_t ch, int64_t now) {
+    // Mouse modes keep Shift for speed, off the PC: it still counts here.
+    uint8_t mods = modifiers() | (fast_ ? MODIFIER_SHIFT : 0);
+    Shortcut s = shortcut_for(code, mods);
+    if (s != Shortcut::None) {
+        shortcut_keys_.insert(code);
+        return s;
+    }
+    shortcut_keys_.erase(code); // its release was lost
     if (mode_ != Mode::Keyboard) mouse_down(code, now);
     else key_down(code, ch);
+    return Shortcut::None;
 }
 
 void Input::repeat(uint16_t code, uint32_t ch) {
     (void)ch;
+    if (shortcut_keys_.count(code)) return;
     if (mode_ != Mode::Keyboard) {
         // Scrolling goes on while held; movement has its own ticks.
         if (code == K_R) LiSendScrollEvent(1);
@@ -435,6 +455,7 @@ void Input::repeat(uint16_t code, uint32_t ch) {
 }
 
 void Input::release(uint16_t code, int64_t now) {
+    if (shortcut_keys_.erase(code)) return;
     if (mode_ != Mode::Keyboard) mouse_up(code, now);
     else key_up(code);
 }
@@ -458,6 +479,7 @@ void Input::release_all() {
     dirs_.clear();
     fast_ = false;
     set_hold(false);
+    shortcut_keys_.clear(); // their releases go to what covers the stream
 }
 
 Input::Mode Input::toggle() {

@@ -26,8 +26,8 @@ and unzip it here.
 - The stream page is a raw-key page. It gives the helper the screen with
   `hold_screen(true)` and sends it every key over a socket pair
   (`--keys-fd`): `d CODE CHAR`, `r CODE CHAR`, `u CODE`, `x` (let go of
-  everything), `mode` (keyboard, mouse, air mouse), `show 0|1` (the list is at the top of
-  `src/app/stream.rs`). Esc closes the page; the SDK sends the helper
+  everything), `mode` (keyboard, mouse, air mouse), `hdmi`, `show 0|1`
+  (the list is at the top of `src/app/stream.rs`). Esc closes the page; the SDK sends the helper
   SIGTERM, and it must exit within 3 s.
 - The air mouse (`src/gs/gyro.*`) reads the BMI270 through IIO files
   under `/sys/bus/iio/devices` (no permission needed; the Lite has none)
@@ -35,6 +35,21 @@ and unzip it here.
   shown: the I2C bus is the keyboard's too. `AirMath` is the motion, with
   no files or threads, for `tests/gyro_test.cpp`. `moonzero-gs gyro`
   checks a device by hand.
+- Shortcuts (`Shortcut` in `input.hpp`): Ctrl+Alt+M mode, Ctrl+Alt+N
+  HDMI, Ctrl+Alt+Shift+Q end, from the raw keys and any USB keyboard;
+  their letter never reaches the PC.
+- USB and Bluetooth keyboards, mice and gamepads (`src/gs/devices.*`) are
+  read by the helper from `/dev/input`, bus USB or Bluetooth only, so the
+  built-in keyboard (I2C) is never opened; never grabbed. Gh0st OS shows
+  them to the app only with `X-Gh0st-Permissions=keyboard`. Gh0st's shell
+  reads mice too and taps Esc for the middle and side buttons: the helper
+  says `mz mouse-back`, and the stream page's `back` waits 150 ms before
+  taking an Esc as the user's. `Pad` maps evdev pads to Xbox-style
+  controller events; `tests/devices_test.cpp` feeds it by hand.
+- HDMI (`src/gs/hdmi.*`) drives the DRM card whose driver is `vc4`
+  (libdrm): a black primary at the TV's mode, the decoded YUV 4:2:0
+  frames on an overlay plane the display hardware scales, handed over by
+  a thread of its own. The panel then shows a note (`Video::draw_hdmi_note`).
 - moonlight-common-c is fetched at a pinned commit by `build.sh`.
 
 ## Rules for this app
@@ -68,11 +83,12 @@ On a PC: `ONLY=gs ./build.sh`, `TARGET=host ./build.sh`,
 `build/moonzero --sim frames < keys.txt`, `cargo test`, and
 `tests/mock_host.py`, `tests/run-decode-test.sh`,
 `tests/run-input-test.sh`, `tests/run-gyro-test.sh`,
-`tests/run-mock-test.sh` (see README.md, Testing on a PC).
+`tests/run-devices-test.sh`, `tests/run-mock-test.sh` (see README.md,
+Testing on a PC).
 
 GitHub builds every push with `.github/workflows/build.yml`: the same
 Docker build on a native arm64 runner, with `RUN_TESTS=1` (cargo test, the
-key, air mouse and mock-host tests, and a checker error fails the run). Builds of
+key, air mouse, devices and mock-host tests, and a checker error fails the run). Builds of
 `main` replace the `latest` release's `moonzero_arm64.deb` and its
 `.sha256`, which `tools/install.sh` installs on the device. Keep that
 asset name: devices already use the install line.

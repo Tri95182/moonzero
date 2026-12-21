@@ -8,10 +8,11 @@
 #
 # The helper needs a C and C++ compiler, pkg-config, git, and the -dev
 # packages of OpenSSL, FFmpeg (libavcodec, libavutil, libswscale), Opus,
-# PulseAudio and Expat:
+# PulseAudio, Expat and libdrm (for HDMI):
 #
 #   apt install g++ pkg-config git libssl-dev libavcodec-dev \
-#     libavutil-dev libswscale-dev libopus-dev libpulse-dev libexpat1-dev
+#     libavutil-dev libswscale-dev libopus-dev libpulse-dev libexpat1-dev \
+#     libdrm-dev
 #
 # The app needs Rust 1.98 or newer and the device's target:
 #
@@ -55,7 +56,7 @@ if [ ! -f "$ML/src/Limelight.h" ] || [ ! -f "$ML/enet/include/enet/enet.h" ] || 
     git -C "$ML" submodule -q update --init --depth 1
 fi
 
-deps="openssl libavcodec libavutil libswscale opus libpulse-simple expat"
+deps="openssl libavcodec libavutil libswscale opus libpulse-simple expat libdrm"
 dep_cflags=$($PKG_CONFIG --cflags $deps)
 dep_libs=$($PKG_CONFIG --libs $deps)
 

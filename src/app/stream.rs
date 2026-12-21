@@ -7,6 +7,12 @@
 //! owns the keyboard, and a raw-key page gets every key as it is. Esc ends
 //! the stream: the page closes, and the SDK sends the helper SIGTERM.
 //!
+//! The helper also reads keyboards, mice and gamepads plugged in (the
+//! `keyboard` permission on Gh0st OS), and takes Ctrl+Alt+M (mode),
+//! Ctrl+Alt+N (the panel or HDMI) and Ctrl+Alt+Shift+Q (end) from any
+//! keyboard. It says `mz input K M P` (how many keyboards, mice, pads),
+//! `mz mouse-back` (a mouse's middle or side button) and `mz hdmi 1|0`.
+//!
 //! The lines it sends, one a key:
 //!
 //! ```text
@@ -15,6 +21,7 @@
 //! u CODE        released
 //! x             let go of every key and button
 //! mode          keyboard -> mouse -> air mouse (if on) -> keyboard
+//! hdmi          the panel or a TV through HDMI
 //! show 1|0      draw the stream on the panel, or stop while the app draws
 //! ```
 //
@@ -25,6 +32,7 @@ use crate::store::{self, AIR, SIZES, RATES, Shared};
 use gh0st_app::prelude::*;
 use gh0st_app::{KeyState, RawKey};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::time::{Duration, Instant};
 
 const MODE: u32 = 1;
 
@@ -52,6 +60,12 @@ pub struct Stream {
     keys: Option<OwnedFd>,
     /// The helper's end, until it has started with its own copy.
     theirs: Option<OwnedFd>,
+    /// Mice plugged in, as the helper counts them.
+    mice: u32,
+    /// When a mouse's middle or side button last went down.
+    mouse_back: Option<Instant>,
+    /// An Esc waiting to see whether it was the mouse's (see `back`).
+    esc: Option<(Timer, Instant)>,
 }
 
 impl Stream {
@@ -70,7 +84,17 @@ impl Stream {
             job: None,
             keys: None,
             theirs: None,
+            mice: 0,
+            mouse_back: None,
+            esc: None,
         }
+    }
+
+    /// Whether an Esc at `at` came with a mouse's middle or side button:
+    /// one went down shortly before it, or any time since.
+    fn esc_was_mouse(&self, at: Instant) -> bool {
+        self.mouse_back
+            .is_some_and(|m| m >= at || at.duration_since(m) < Duration::from_millis(500))
     }
 
     fn fail(&mut self, why: &str) {
@@ -176,7 +200,8 @@ impl Page for Stream {
     }
 
     fn about(&self) -> &str {
-        "Esc ends the stream.\n\n\
+        "Esc ends the stream, and so do Ctrl+Alt+Shift+Q on any keyboard and \
+         Start+Select+LB+RB on a gamepad.\n\n\
          Keyboard: every key goes to the PC, held as long as you hold it. Fn+Esc \
          sends Esc. Fn and F Z X C are the arrows, Fn and 1 to 0 are F1 to F10.\n\n\
          Mouse: the arrows (Fn and F Z X C), or F Z X C alone, move the pointer while \
@@ -185,7 +210,10 @@ impl Page for Stream {
          Air mouse: turn the CardputerZero to move the pointer, as you'd point a \
          remote. Hold D to keep the pointer still while you turn back. The buttons \
          and keys are the mouse's. It needs the standard CardputerZero's gyro.\n\n\
-         Fn+Space switches: keyboard, mouse, air mouse."
+         Fn+Space or Ctrl+Alt+M switches: keyboard, mouse, air mouse.\n\n\
+         Ctrl+Alt+N moves the picture to a TV on the HDMI port, and back.\n\n\
+         A keyboard, mouse or gamepad plugged in goes to the PC as it is, Esc \
+         included. On Gh0st OS, allow moonzero every input device when asked."
     }
 
     // The whole screen, no menu: every key but Esc goes to the PC.
@@ -241,6 +269,8 @@ impl Page for Stream {
             s.start.word().into(),
             "--air".into(),
             AIR[s.air].0.into(),
+            "--hdmi".into(),
+            if s.hdmi { "1" } else { "0" }.into(),
             "--keys-fd".into(),
             theirs.as_raw_fd().to_string(),
         ];
@@ -270,6 +300,44 @@ impl Page for Stream {
             self.send("x\n");
             cx.back();
         }
+    }
+
+    // Esc. With a mouse plugged in on Gh0st OS, the shell taps Esc for the
+    // mouse's middle and side buttons, which belong to the PC: the helper
+    // reads the mouse too and says when one went down. So an Esc waits a
+    // moment, and ends the stream only if no such press came with it.
+    fn back(&mut self, cx: &mut Cx) -> bool {
+        if self.phase != Phase::Streaming || self.mice == 0 {
+            return true;
+        }
+        let now = Instant::now();
+        if self.esc_was_mouse(now) {
+            return false;
+        }
+        if self.esc.is_none() {
+            self.esc = Some((cx.after(150), now));
+        }
+        false
+    }
+
+    fn timer(&mut self, timer: Timer, cx: &mut Cx) {
+        let Some((t, at)) = self.esc else {
+            return;
+        };
+        if t != timer {
+            return;
+        }
+        self.esc = None;
+        if !self.esc_was_mouse(at) {
+            self.send("x\n");
+            cx.back();
+        }
+    }
+
+    // The shell's mouse over the page, on Gh0st OS: a click or the wheel
+    // here would act as keys. The PC has the mouse; the page takes them.
+    fn pointer(&mut self, _: &Pointer, _: &mut Cx) -> bool {
+        self.phase == Phase::Streaming
     }
 
     // Help comes over the page: let go of the PC's keys and show it.
@@ -331,6 +399,8 @@ impl Page for Stream {
             "error" => self.error = args.to_string(),
             "end" => self.end = args.to_string(),
             "unpaired" => self.unpaired = true,
+            "input" => self.mice = args.split(' ').nth(1).and_then(|m| m.parse().ok()).unwrap_or(0),
+            "mouse-back" => self.mouse_back = Some(Instant::now()),
             "note" => eprintln!("moonzero: {args}"),
             _ => {}
         }

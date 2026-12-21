@@ -6,9 +6,9 @@
 // types (the SDK applies Shift and the Sym layer). So a held key stays held
 // on the PC, as on a real keyboard, and a held button drags.
 //
-// Three modes, in turn with Fn+Space: the keyboard; the mouse, moved by
-// keys; and the air mouse, moved by turning the device (gyro.hpp), with
-// the mouse's keys for the buttons.
+// Three modes, in turn with Fn+Space or Ctrl+Alt+M: the keyboard; the
+// mouse, moved by keys; and the air mouse, moved by turning the device
+// (gyro.hpp), with the mouse's keys for the buttons.
 //
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -17,8 +17,21 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <set>
 
 namespace mz {
+
+// moonzero's own shortcuts, on any keyboard, in any mode. Their letter
+// never reaches the PC.
+enum class Shortcut {
+    None,
+    Mode, // Ctrl+Alt+M: keyboard, mouse, air mouse
+    Hdmi, // Ctrl+Alt+N: the panel or HDMI
+    Quit, // Ctrl+Alt+Shift+Q, as in Moonlight's other clients: end the stream
+};
+
+// The shortcut a key press makes with these modifiers (MODIFIER_*).
+Shortcut shortcut_for(uint16_t code, uint8_t mods);
 
 class Input {
 public:
@@ -29,7 +42,8 @@ public:
     explicit Input(Mode m, bool air = false, std::function<void(bool)> hold = {})
         : mode_(m == Mode::Air && !air ? Mode::Mouse : m), air_(air), hold_(std::move(hold)) {}
 
-    void press(uint16_t code, uint32_t ch, int64_t now);
+    // A shortcut's key goes no further: its release neither.
+    Shortcut press(uint16_t code, uint32_t ch, int64_t now);
     void repeat(uint16_t code, uint32_t ch);
     void release(uint16_t code, int64_t now);
     // Lets go of every key and button the PC holds: before Help, on a mode
@@ -71,6 +85,7 @@ private:
     bool air_;
     std::function<void(bool)> hold_;
     bool holding_ = false; // D holds the air mouse's pointer still
+    std::set<uint16_t> shortcut_keys_; // pressed for a shortcut, until let go
     std::map<uint16_t, Held> held_;   // keys down on the PC, by our code
     std::map<uint16_t, int> buttons_; // mouse buttons down, by our code
     // Directions held, by code: -1 left/up, 1 right/down.

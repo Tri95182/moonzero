@@ -7,4 +7,4 @@ Icon=share/images/moonzero.png
 Terminal=false
 X-Gh0st-SDK=1
 X-Gh0st-Screen=any
-X-Gh0st-Permissions=network
+X-Gh0st-Permissions=network;keyboard

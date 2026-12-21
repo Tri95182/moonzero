@@ -124,6 +124,14 @@ int Video::decode(const uint8_t *data, size_t len) {
 }
 
 void Video::scale(AVFrame *f) {
+    if (Hdmi *hdmi = hdmi_.load()) {
+        if (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_YUVJ420P) {
+            const uint8_t *planes[3] = {f->data[0], f->data[1], f->data[2]};
+            hdmi->put(planes, f->linesize, f->width, f->height);
+        }
+        frames_++;
+        return;
+    }
     int W = screen_.width(), H = screen_.height();
     if (f->width != src_w_ || f->height != src_h_ || f->format != src_fmt_) {
         src_w_ = f->width;
@@ -166,8 +174,23 @@ void Video::scale(AVFrame *f) {
     present_locked();
 }
 
+void Video::draw_hdmi_note() {
+    int W = screen_.width(), H = screen_.height();
+    out_.assign(static_cast<size_t>(W) * static_cast<size_t>(H), rgb(12, 14, 22));
+    auto centre = [&](const std::string &s, int y, int scale, uint16_t c) {
+        font::draw(out_.data(), W, H, (W - font::measure(s, scale)) / 2, y, s, scale, c);
+    };
+    int y = std::max(24, H / 2 - 44);
+    centre("ON HDMI", y, 4, rgb(255, 255, 255));
+    centre("CTRL+ALT+N: BACK HERE", y + 44, 2, rgb(150, 160, 190));
+    if (!label_.empty()) centre(label_, y + 70, 2, rgb(120, 220, 160));
+    screen_.put(out_.data());
+}
+
 void Video::present_locked() {
-    if (!shown_ || back_.empty()) return;
+    if (!shown_) return;
+    if (hdmi_.load()) return draw_hdmi_note();
+    if (back_.empty()) return;
     if (label_.empty()) {
         screen_.put(back_.data());
         return;
@@ -198,6 +221,13 @@ void Video::set_label(const std::string &text) {
     std::lock_guard<std::mutex> l(mu_);
     if (label_ == text) return;
     label_ = text;
+    present_locked();
+}
+
+void Video::set_hdmi(Hdmi *hdmi) {
+    std::lock_guard<std::mutex> l(mu_);
+    hdmi_ = hdmi;
+    // Back on the panel, the last frame it had shows until the next comes.
     present_locked();
 }
 

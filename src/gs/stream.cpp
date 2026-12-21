@@ -3,8 +3,10 @@
 #include "stream.hpp"
 
 #include "audio.hpp"
+#include "devices.hpp"
 #include "gamestream.hpp"
 #include "gyro.hpp"
+#include "hdmi.hpp"
 #include "http.hpp"
 
 #include <Limelight.h>
@@ -21,6 +23,7 @@
 #include <pthread.h>
 #include <thread>
 #include <unistd.h>
+#include <vector>
 
 namespace mz {
 
@@ -34,6 +37,7 @@ std::atomic<int> g_failed_stage{STAGE_NONE};
 std::atomic<int> g_failed_code{0};
 std::atomic<int> g_poor{-1}; // -1 unchanged, 0 good, 1 poor
 int g_wake[2] = {-1, -1};
+std::atomic<Devices *> g_devices{nullptr};
 
 void wake() {
     char c = 1;
@@ -54,6 +58,17 @@ void cl_terminated(int code) {
 void cl_status(int status) {
     g_poor = status == CONN_STATUS_POOR ? 1 : 0;
     wake();
+}
+void cl_rumble(unsigned short pad, unsigned short low, unsigned short high) {
+    if (Devices *d = g_devices.load()) d->rumble(pad, low, high);
+}
+
+// A short label for why the TV can't be used, in the label font's letters.
+const char *hdmi_label(const std::string &err) {
+    if (err.find("No TV") != std::string::npos) return "NO TV ON HDMI";
+    if (err.find("in use") != std::string::npos) return "HDMI IN USE";
+    if (err.find("no HDMI") != std::string::npos) return "NO HDMI PORT";
+    return "HDMI FAILED";
 }
 
 // SIGTERM, from the app when the page closes or from the OS: stop the
@@ -102,8 +117,8 @@ std::string end_reason(int code) {
 }
 
 // Reads the app's lines: "d CODE CHAR", "r CODE CHAR", "u CODE", "x",
-// "mode" (keyboard, mouse, air mouse), "show 0|1" (src/app/stream.rs has
-// the list).
+// "mode" (keyboard, mouse, air mouse), "hdmi" (the panel or the TV),
+// "show 0|1" (src/app/stream.rs has the list).
 class Commands {
 public:
     explicit Commands(int fd) : fd_(fd) {}
@@ -175,6 +190,8 @@ int run_stream(const StreamOptions &o) {
         return 1;
     }
 
+    // Before the video, which sends it frames: it goes after.
+    Hdmi hdmi;
     Screen screen;
     bool screen_ok = o.fb_file.empty() ? screen.open(err) : screen.open_file(o.fb_file, o.fb_w, o.fb_h, err);
     if (!screen_ok) {
@@ -223,6 +240,7 @@ int run_stream(const StreamOptions &o) {
     cl.stageFailed = cl_stage_failed;
     cl.connectionTerminated = cl_terminated;
     cl.connectionStatusUpdate = cl_status;
+    cl.rumble = cl_rumble;
     DECODER_RENDERER_CALLBACKS dr = Video::callbacks();
     AUDIO_RENDERER_CALLBACKS ar = audio::callbacks(o.sound);
 
@@ -265,21 +283,70 @@ int run_stream(const StreamOptions &o) {
         video.set_label(text);
         label_until = ms > 0 ? now_ms() + ms : 0;
     };
+    // The TV through HDMI, or the panel. The app hears "mz hdmi 1|0".
+    auto set_hdmi = [&](bool on) {
+        if (on == video.on_hdmi()) return;
+        if (on) {
+            std::string why;
+            if (!hdmi.open(o.fit == Fit::Fill, why)) {
+                logf("hdmi: %s", why.c_str());
+                show_label(hdmi_label(why), 2500);
+                say("hdmi-failed", one_line(why));
+                return;
+            }
+            video.set_hdmi(&hdmi);
+        } else {
+            video.set_hdmi(nullptr);
+            hdmi.close();
+        }
+        say("hdmi", on ? "1" : "0");
+    };
+    bool quit = false;
+    auto shortcut = [&](Shortcut s) {
+        switch (s) {
+        case Shortcut::Mode:
+            input.toggle();
+            sync_air();
+            if (!poor) show_label(input.label(), 1200);
+            break;
+        case Shortcut::Hdmi: set_hdmi(!video.on_hdmi()); break;
+        case Shortcut::Quit: quit = true; break;
+        case Shortcut::None: break;
+        }
+    };
+    // Keyboards, mice and gamepads plugged in, read here (devices.hpp).
+    Devices devices(Devices::Hooks{
+        shortcut,
+        [] { say("mouse-back"); },
+        [](int keyboards, int mice, int pads) {
+            say("input", std::to_string(keyboards) + " " + std::to_string(mice) + " " + std::to_string(pads));
+        },
+    });
+    devices.set_wake(wake);
+    g_devices = &devices;
+    devices.start();
+    if (o.hdmi) set_hdmi(true);
 
     std::string end = "stopped";
     bool ok = true;
-    while (!g_stop) {
-        pollfd p[2];
-        int n = 0;
-        p[n++] = {g_wake[0], POLLIN, 0};
-        if (o.keys_fd >= 0) p[n++] = {o.keys_fd, POLLIN, 0};
-        // Sleep until a key, the label's end, or the pointer's next step.
+    std::vector<pollfd> p;
+    while (!g_stop && !quit) {
+        p.clear();
+        p.push_back({g_wake[0], POLLIN, 0});
+        if (o.keys_fd >= 0) p.push_back({o.keys_fd, POLLIN, 0});
+        int n = static_cast<int>(p.size());
+        devices.add_fds(p);
+        // Sleep until a key, the label's end, the pointer's next step, or
+        // a look for devices plugged in.
         int64_t wake_at = label_until > 0 ? label_until : -1;
-        int64_t tick = input.next_tick();
-        if (tick >= 0 && (wake_at < 0 || tick < wake_at)) wake_at = tick;
+        for (int64_t t : {input.next_tick(), devices.next_wake()})
+            if (t >= 0 && (wake_at < 0 || t < wake_at)) wake_at = t;
         int timeout = wake_at < 0 ? -1 : static_cast<int>(std::max<int64_t>(0, wake_at - now_ms()));
-        int pr = poll(p, static_cast<nfds_t>(n), timeout);
+        int pr = poll(p.data(), static_cast<nfds_t>(p.size()), timeout);
         if (pr < 0 && errno != EINTR) break;
+        if (pr > 0) devices.handle(p);
+        devices.tick(now_ms());
+        devices.apply_rumble();
         if (p[0].revents) {
             char drain[64];
             while (read(g_wake[0], drain, sizeof drain) > 0) {
@@ -305,15 +372,15 @@ int run_stream(const StreamOptions &o) {
                 if (line.size() > 2 && line[1] == ' ' && (line[0] == 'd' || line[0] == 'r' || line[0] == 'u')) {
                     if (sscanf(line.c_str() + 2, "%u %u", &code, &ch) < 1 || code > 0xffff) return;
                     uint16_t c = static_cast<uint16_t>(code);
-                    if (line[0] == 'd') input.press(c, ch, now_ms());
+                    if (line[0] == 'd') shortcut(input.press(c, ch, now_ms()));
                     else if (line[0] == 'r') input.repeat(c, ch);
                     else input.release(c, now_ms());
                 } else if (line == "x") {
                     input.release_all();
                 } else if (line == "mode") {
-                    input.toggle();
-                    sync_air();
-                    if (!poor) show_label(input.label(), 1200);
+                    shortcut(Shortcut::Mode);
+                } else if (line == "hdmi") {
+                    shortcut(Shortcut::Hdmi);
                 } else if (line == "show 1") {
                     video.set_shown(true);
                     shown = true;
@@ -335,9 +402,13 @@ int run_stream(const StreamOptions &o) {
     // Nothing stays held on the PC after we leave, nor moves.
     air.set_active(false);
     input.release_all();
+    devices.release_all();
+    g_devices = nullptr;
     video.set_shown(false);
     LiStopConnection();
     Video::use(nullptr);
+    video.set_hdmi(nullptr);
+    hdmi.close();
     logf("decoded %d frames", video.frames());
     say(ok ? "end" : "error", one_line(end));
     return ok ? 0 : 1;
