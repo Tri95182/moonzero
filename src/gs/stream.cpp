@@ -7,6 +7,7 @@
 #include "gamestream.hpp"
 #include "gyro.hpp"
 #include "hdmi.hpp"
+#include "hdminote.hpp"
 #include "http.hpp"
 
 #include <Limelight.h>
@@ -158,6 +159,7 @@ int auto_bitrate(int width, int height, int fps) {
                : px <= 640L * 360 ? 1000
                : px <= 854L * 480 ? 1500
                : px <= 1280L * 720 ? 5000
+               : px <= 1600L * 900 ? 7500
                                    : 10000;
     return static_cast<int>(base * (fps / 30.0));
 }
@@ -338,19 +340,27 @@ int run_stream(const StreamOptions &o) {
 
     std::string end = "stopped";
     bool ok = true;
-    // Once a second: the decoder and its speed, for the panel's HDMI note
-    // and, every ten, the log.
-    int64_t stats_at = now_ms() + 1000;
+    // Once a second: the stream's frames a second against those asked for,
+    // and the decoder with its speed, for the panel's HDMI note and, every
+    // ten, the log.
+    auto decoder_line = [&](double ms) {
+        std::string s = video.hardware() ? "HARDWARE DECODE" : "SOFTWARE DECODE";
+        if (ms > 0) s += "  " + std::to_string(static_cast<int>(ms + 0.5)) + " MS";
+        return s;
+    };
+    video.set_stats(stream_line(o.width, o.height, -1, o.fps), decoder_line(0));
+    int64_t stats_t = now_ms(), stats_at = stats_t + 1000;
     int stats_frames = video.frames(), stats_n = 0;
     auto stats = [&] {
-        int fps = video.frames() - stats_frames;
+        int64_t t = now_ms();
+        int fps = measured_fps(video.frames() - stats_frames, t - stats_t, o.fps);
         stats_frames = video.frames();
+        stats_t = t;
         double ms = video.take_latency_ms();
-        std::string line = std::string(video.hardware() ? "HARDWARE" : "SOFTWARE") + " DECODE  " +
-                           std::to_string(fps) + " FPS  " + std::to_string(static_cast<int>(ms + 0.5)) + " MS";
-        video.set_stats_line(line);
+        video.set_stats(stream_line(o.width, o.height, fps, o.fps), decoder_line(ms));
         if (++stats_n % 10 == 0)
-            logf("%s decoding, %d fps, %.1f ms a frame", video.hardware() ? "hardware" : "software", fps, ms);
+            logf("%s decoding, %d of %d fps, %.1f ms a frame", video.hardware() ? "hardware" : "software", fps,
+                 o.fps, ms);
     };
     say("decoder", video.hardware() ? "hardware" : "software");
 

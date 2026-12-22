@@ -65,8 +65,9 @@ public:
     // going in to its picture coming out since the last call, in ms.
     bool hardware() const { return hardware_.load(); }
     double take_latency_ms();
-    // A line for the panel's HDMI note: the decoder and its speed.
-    void set_stats_line(const std::string &line);
+    // Lines for the panel's HDMI note: the stream (stream_line()) and the
+    // decoder with its speed.
+    void set_stats(const std::string &stream, const std::string &decoder);
 
 private:
     bool open_software(int width, int height);
@@ -94,7 +95,7 @@ private:
     bool shown_ = false;
     bool have_frame_ = false;
     std::string label_;
-    std::string stats_line_;
+    std::string stream_line_, decoder_line_;
     std::atomic<Hdmi *> hdmi_{nullptr};
     std::atomic<int> frames_{0};
     bool want_hw_;

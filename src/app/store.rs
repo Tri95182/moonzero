@@ -191,13 +191,15 @@ impl Pcs {
 }
 
 /// The 16:9 sizes the PC can send. The panel is 320x170: a bigger stream is
-/// sharper scaled down, and costs more to decode. 1920x1080 is for a TV,
-/// with the hardware decoder.
-pub const SIZES: [(u32, u32, &str); 5] = [
+/// sharper scaled down, and costs more to decode. 1600x900 and 1920x1080 are
+/// for a TV, with the hardware decoder, which keeps up with about 1920x1080
+/// at 30 fps: 1280x720 at 60 is as many pixels a second.
+pub const SIZES: [(u32, u32, &str); 6] = [
     (320, 180, "320 x 180"),
     (640, 360, "640 x 360"),
     (854, 480, "854 x 480"),
     (1280, 720, "1280 x 720"),
+    (1600, 900, "1600 x 900"),
     (1920, 1080, "1920 x 1080"),
 ];
 /// Bitrates in kbps; 0 is automatic.

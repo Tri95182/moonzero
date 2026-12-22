@@ -8,11 +8,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/gs/devices.hpp"
 #include "../src/gs/hdmi.hpp"
+#include "../src/gs/hdminote.hpp"
 
 #include <Limelight.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 static std::vector<std::string> sent;
@@ -365,6 +368,53 @@ int main() {
         drmModeModeInfo tv4k[] = {mode(3840, 2160, 60, true), mode(1920, 1080, 60, false), mode(1280, 720, 60, false)};
         m = H::modes_to_try(tv4k, 3);
         check("a 4K TV: 1080p first", m.size() == 2 && m[0].hdisplay == 1920 && m[0].vdisplay == 1080);
+    }
+
+    {
+        // The panel's note while on HDMI.
+        check("stream line before a second's measured", mz::stream_line(1920, 1080, -1, 30) == "PC 1920X1080 30 FPS");
+        check("stream line with frames", mz::stream_line(1280, 720, 58, 60) == "PC 1280X720 58/60 FPS");
+        check("30 frames in a second is 30", mz::measured_fps(30, 1000, 30) == 30);
+        check("a second measured short isn't 31 of 30", mz::measured_fps(31, 1000, 30) == 30);
+        check("a late tick counts the time it took", mz::measured_fps(36, 1200, 60) == 30);
+        check("nothing in a second is 0", mz::measured_fps(0, 1000, 30) == 0 && mz::measured_fps(5, 0, 30) == 0);
+        mz::HdmiNote n;
+        n.stream = mz::stream_line(1920, 1080, 29, 30);
+        n.tv = "TV 1920X1200 60HZ - NO PICTURE: ERR 28";
+        n.tv_bad = true;
+        n.decoder = "HARDWARE DECODE  8 MS";
+        n.label = "AIR MOUSE";
+        // Drawn into a screen with a border of guard pixels: nothing may
+        // land outside it, on the panel or a much smaller screen.
+        for (auto [w, h] : {std::pair{320, 170}, std::pair{120, 60}}) {
+            const int g = 4, W = w + 2 * g, H = h + 2 * g;
+            std::vector<uint16_t> px(static_cast<size_t>(W) * H, 0xABCD), inner(static_cast<size_t>(w) * h);
+            mz::draw_hdmi_note(inner.data(), w, h, n);
+            for (int y = 0; y < h; y++)
+                std::copy_n(&inner[static_cast<size_t>(y) * w], w, &px[static_cast<size_t>(y + g) * W + g]);
+            bool guard = true;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                    if ((x < g || y < g || x >= W - g || y >= H - g) && px[static_cast<size_t>(y) * W + x] != 0xABCD)
+                        guard = false;
+            check("the note stays on the screen", guard);
+        }
+        // On the panel every line shows, below the strip at the top.
+        std::vector<uint16_t> px(320 * 170);
+        mz::draw_hdmi_note(px.data(), 320, 170, n);
+        uint16_t bg = px[0];
+        int first = -1, last = -1, rows = 0;
+        for (int y = 0; y < 170; y++) {
+            bool any = false;
+            for (int x = 0; x < 320; x++) any |= px[static_cast<size_t>(y) * 320 + x] != bg;
+            if (any) {
+                if (first < 0) first = y;
+                last = y;
+                rows++;
+            }
+        }
+        check("the note sits below the top strip and above the bottom", first >= 22 && last < 170);
+        check("all six lines are drawn", rows >= 21 + 14 + 7 + 7 + 14 + 7);
     }
 
     printf(failures ? "%d failed\n" : "all passed\n", failures);

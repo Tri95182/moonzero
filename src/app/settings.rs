@@ -34,14 +34,18 @@ impl Page for SettingsPage {
     }
 
     fn about(&self) -> &str {
-        "Size: what the PC sends. Bigger is sharper, and harder for this device to \
-         decode: 640 x 360 suits the screen here, 1280 x 720 or 1920 x 1080 a TV.\n\n\
-         Bitrate: Auto picks one for the size. Lower it if the picture stutters on \
-         weak Wi-Fi.\n\n\
-         Hardware decoding: the chip's own video decoder, up to 1920 x 1080 at 30 \
-         fps, with the processor free. Off decodes in software, which manages about \
-         1280 x 720 at 30 fps. Where the hardware doesn't answer, software takes \
-         over by itself.\n\n\
+        "Size and frame rate: what the PC sends. Bigger is sharper, and harder for \
+         this device to decode: 640 x 360 suits the screen here. For a TV, 1280 x 720 \
+         at 60 fps is the smoothest, for games; 1920 x 1080 at 30 the sharpest, for a \
+         desktop; 1600 x 900 at 30 between. 1600 x 900 or 1920 x 1080 at 60 fps is \
+         more than the decoder keeps up with. On HDMI the screen here shows the frames \
+         that arrive each second.\n\n\
+         Bitrate: Auto picks one for the size and frame rate. Lower it if the picture \
+         stutters on weak Wi-Fi.\n\n\
+         Hardware decoding: the chip's own video decoder, up to about 1920 x 1080 at \
+         30 fps or 1280 x 720 at 60, with the processor free. Off decodes in software, \
+         which manages about 1280 x 720 at 30 fps. Where the hardware doesn't answer, \
+         software takes over by itself.\n\n\
          Picture: Fill crops the sides of a picture wider than the screen; Whole shows \
          it all with bars.\n\n\
          Show on: the screen here, or a TV on the HDMI port. Ctrl+Alt+N switches in a \

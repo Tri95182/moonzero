@@ -9,6 +9,6 @@ mkdir -p "$out"
 PKG_CONFIG=${PKG_CONFIG:-pkg-config}
 ${CXX:-c++} -std=c++17 -Wall -Wextra -Wno-missing-field-initializers -O1 -fsanitize=address,undefined \
     -Ithird_party/moonlight-common-c/src $($PKG_CONFIG --cflags libdrm) tests/devices_test.cpp \
-    src/gs/devices.cpp src/gs/input.cpp src/gs/hdmi.cpp src/gs/util.cpp \
+    src/gs/devices.cpp src/gs/input.cpp src/gs/hdmi.cpp src/gs/hdminote.cpp src/gs/util.cpp \
     $($PKG_CONFIG --libs libdrm) -lcrypto -lpthread -o "$out/devices_test"
 "$out/devices_test"

@@ -56,7 +56,11 @@ and unzip it here.
   YUV overlay over a black primary at 1920x1200@60 is past it (0.3.0's
   black TV, ENOSPC). Modes are chosen within the budget
   (`Hdmi::modes_to_try`), and an ENOSPC tries a smaller one. The panel
-  shows a note with the mode and any refusal (`Video::draw_hdmi_note`).
+  shows a note (`src/gs/hdminote.*`, no FFmpeg, tested in
+  `devices_test.cpp`): the stream's size and frames a second against
+  those asked for (`stream_line`, `measured_fps`), the TV's mode and any
+  refusal, the decoder, the keys' mode. `run_stream`'s `stats` feeds it
+  once a second.
   `moonzero-gs hdmi` shows colour bars by the same path, from a terminal.
 - Hardware decoding (`src/gs/v4l2dec.*`): a stateful V4L2 M2M client of
   the VideoCore's H.264 decoder (`bcm2835-codec`, found by abilities, not

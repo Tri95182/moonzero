@@ -3,6 +3,7 @@
 #include "video.hpp"
 
 #include "font.hpp"
+#include "hdminote.hpp"
 #include "util.hpp"
 
 extern "C" {
@@ -171,10 +172,11 @@ double Video::take_latency_ms() {
     return n > 0 ? static_cast<double>(us) / n / 1000 : 0;
 }
 
-void Video::set_stats_line(const std::string &line) {
+void Video::set_stats(const std::string &stream, const std::string &decoder) {
     std::lock_guard<std::mutex> l(mu_);
-    if (stats_line_ == line) return;
-    stats_line_ = line;
+    if (stream_line_ == stream && decoder_line_ == decoder) return;
+    stream_line_ = stream;
+    decoder_line_ = decoder;
     if (hdmi_.load()) present_locked();
 }
 
@@ -252,20 +254,15 @@ void Video::scale(const uint8_t *const data[], const int linesize[], int w, int 
 
 void Video::draw_hdmi_note() {
     int W = screen_.width(), H = screen_.height();
-    out_.assign(static_cast<size_t>(W) * static_cast<size_t>(H), rgb(12, 14, 22));
-    auto centre = [&](const std::string &s, int y, int scale, uint16_t c) {
-        font::draw(out_.data(), W, H, (W - font::measure(s, scale)) / 2, y, s, scale, c);
-    };
-    int y = std::max(22, H / 2 - 50);
-    centre("ON HDMI", y, 4, rgb(255, 255, 255));
-    centre("CTRL+ALT+N: BACK HERE", y + 38, 2, rgb(150, 160, 190));
+    out_.resize(static_cast<size_t>(W) * static_cast<size_t>(H));
+    HdmiNote n;
+    n.stream = stream_line_;
+    n.decoder = decoder_line_;
+    n.label = label_;
     // The TV's mode, and why it shows no picture if the display refuses.
-    Hdmi *h = hdmi_.load();
-    std::string st = h ? h->status() : "";
-    bool bad = st.find("NO PICTURE") != std::string::npos;
-    if (!st.empty()) centre(st, y + 60, 1, bad ? rgb(255, 120, 90) : rgb(110, 120, 150));
-    if (!stats_line_.empty()) centre(stats_line_, y + 70, 1, rgb(110, 120, 150));
-    if (!label_.empty()) centre(label_, y + 84, 2, rgb(120, 220, 160));
+    if (Hdmi *h = hdmi_.load()) n.tv = h->status();
+    n.tv_bad = n.tv.find("NO PICTURE") != std::string::npos;
+    mz::draw_hdmi_note(out_.data(), W, H, n);
     screen_.put(out_.data());
 }
 
