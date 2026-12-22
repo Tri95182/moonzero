@@ -49,6 +49,7 @@ if [ "${RUN_TESTS:-0}" = 1 ]; then
     tests/run-input-test.sh
     tests/run-gyro-test.sh
     tests/run-devices-test.sh
+    tests/run-sound-test.sh
     tests/run-mock-test.sh
 fi
 

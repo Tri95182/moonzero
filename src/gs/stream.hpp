@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
+#include "sinks.hpp"
 #include "input.hpp"
 #include "util.hpp"
 #include "video.hpp"
@@ -20,6 +21,7 @@ struct StreamOptions {
     Fit fit = Fit::Fill;
     bool sound = true;
     bool pc_sound = false;
+    SoundOut sound_out = SoundOut::Auto; // where the sound plays (sinks.hpp)
     Input::Mode mode = Input::Mode::Keyboard;
     int air = 2; // the air mouse: 0 off, 1 slow, 2 normal, 3 fast
     bool hdmi = false; // start on the TV, if one is plugged in

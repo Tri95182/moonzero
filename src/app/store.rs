@@ -237,6 +237,18 @@ impl Start {
 /// The air mouse's speeds: the helper's word, and what the user sees.
 pub const AIR: [(&str, &str); 4] = [("off", "Off"), ("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")];
 
+/// Where the stream's sound plays: the helper's word, and what the user
+/// sees. Auto follows the picture: the TV's sound on HDMI, else the
+/// system's default. Built-in is the speaker, or headphones in the jack,
+/// which the sound driver switches to by itself.
+pub const OUTS: [(&str, &str); 5] = [
+    ("auto", "Auto"),
+    ("builtin", "Speaker / jack"),
+    ("hdmi", "HDMI"),
+    ("usb", "USB-C / USB"),
+    ("bluetooth", "Bluetooth"),
+];
+
 /// Whether this CardputerZero has a gyro, for the air mouse. Linux shows
 /// it as IIO files that anyone may read; the Lite has none.
 pub fn has_gyro() -> bool {
@@ -254,6 +266,8 @@ pub struct StreamSettings {
     pub fill: bool,
     pub sound: bool,
     pub pc_sound: bool,
+    /// An index into OUTS.
+    pub out: usize,
     /// The VideoCore's decoder, where it answers; else software.
     pub hw: bool,
     /// Start on the TV through HDMI, when one is plugged in.
@@ -272,6 +286,7 @@ impl Default for StreamSettings {
             fill: true,
             sound: true,
             pc_sound: false,
+            out: 0,
             hw: true,
             hdmi: false,
             start: Start::Keyboard,
@@ -303,6 +318,9 @@ impl StreamSettings {
         if let Some(v) = s.get_bool("moonzero.pc_sound") {
             self.pc_sound = v;
         }
+        if let Some(v) = s.get_str("moonzero.sound_out") {
+            self.out = OUTS.iter().position(|(w, _)| *w == v).unwrap_or(0);
+        }
         if let Some(v) = s.get_bool("moonzero.hdmi") {
             self.hdmi = v;
         }
@@ -328,6 +346,7 @@ impl StreamSettings {
         s.set_bool("moonzero.fill", self.fill);
         s.set_bool("moonzero.sound", self.sound);
         s.set_bool("moonzero.pc_sound", self.pc_sound);
+        s.set_str("moonzero.sound_out", OUTS[self.out].0);
         s.set_bool("moonzero.hdmi", self.hdmi);
         s.set_bool("moonzero.hw", self.hw);
         s.set_str("moonzero.start", self.start.word());

@@ -4,7 +4,7 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::store::{self, AIR, RATES, SIZES, Shared, Start};
+use crate::store::{self, AIR, OUTS, RATES, SIZES, Shared, Start};
 use gh0st_app::prelude::*;
 use gh0st_app::cycle;
 
@@ -48,8 +48,14 @@ impl Page for SettingsPage {
          software takes over by itself.\n\n\
          Picture: Fill crops the sides of a picture wider than the screen; Whole shows \
          it all with bars.\n\n\
+         Sound out: where the PC's sound plays. Auto follows the picture: the TV's \
+         speakers on HDMI, else this device's usual output, as Settings picks it. \
+         Speaker / jack is this device's speaker, or headphones in its jack, which \
+         take over by themselves when plugged in. HDMI is the TV, USB-C / USB a USB \
+         headset or sound card, Bluetooth a connected speaker or headphones. If it \
+         isn't there, the sound plays as usual and the screen says so.\n\n\
          Show on: the screen here, or a TV on the HDMI port. Ctrl+Alt+N switches in a \
-         stream. The PC's sound stays on this device.\n\n\
+         stream, and Auto's sound goes with the picture.\n\n\
          Start in: whether the keys start as a keyboard, a mouse or the air mouse. \
          Fn+Space or Ctrl+Alt+M switches in a stream.\n\n\
          Air mouse: how far the pointer goes as you turn the CardputerZero. Off leaves \
@@ -73,12 +79,13 @@ impl Page for SettingsPage {
             4 => s.fill = !s.fill,
             5 => s.sound = !s.sound,
             6 => s.pc_sound = !s.pc_sound,
-            7 => s.hdmi = !s.hdmi,
-            8 => {
+            7 => s.out = cycle(s.out, d, OUTS.len()),
+            8 => s.hdmi = !s.hdmi,
+            9 => {
                 let i = Start::ALL.iter().position(|&m| m == s.start).unwrap_or(0);
                 s.start = Start::ALL[cycle(i, d, Start::ALL.len())];
             }
-            9 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
+            10 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
             _ => return,
         }
         s.save(cx);
@@ -99,6 +106,7 @@ impl Page for SettingsPage {
                 Row::choice("Picture", if s.fill { "Fill" } else { "Whole" }).icon("images"),
                 Row::toggle("Sound", s.sound).icon("volume-2"),
                 Row::toggle("Sound on the PC too", s.pc_sound).icon("laptop"),
+                Row::choice("Sound out", OUTS[s.out].1).icon("music"),
                 Row::choice("Show on", if s.hdmi { "HDMI" } else { "Screen" }).icon("monitor"),
                 Row::choice("Start in", s.start.text()).icon("keyboard"),
                 Row::choice("Air mouse", if self.gyro { AIR[s.air].1 } else { "No gyro" }).icon("mouse-pointer-2"),

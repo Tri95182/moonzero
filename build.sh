@@ -56,7 +56,7 @@ if [ ! -f "$ML/src/Limelight.h" ] || [ ! -f "$ML/enet/include/enet/enet.h" ] || 
     git -C "$ML" submodule -q update --init --depth 1
 fi
 
-deps="openssl libavcodec libavutil libswscale opus libpulse-simple expat libdrm"
+deps="openssl libavcodec libavutil libswscale opus libpulse-simple libpulse expat libdrm"
 dep_cflags=$($PKG_CONFIG --cflags $deps)
 dep_libs=$($PKG_CONFIG --libs $deps)
 

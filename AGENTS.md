@@ -76,6 +76,20 @@ and unzip it here.
   `Video` falls back to FFmpeg on any failure, or with no picture in 90
   frames. `moonzero-gs decode-test` decodes the built-in second of 1080p
   (`src/gs/testclip.bin`, `.incbin`ed by `testclip.cpp`) both ways.
+- Sound out (`src/gs/sinks.*`, `audio.*`): the helper lists the sound
+  server's sinks with libpulse's async API and sorts them by name and
+  properties: built-in (the ES8389, `alsa_output.platform-sound.*`; the
+  jack switches speaker and headphones in its driver, so there is no
+  speaker-only choice), HDMI (vc4-hdmi), USB (`device.bus` usb),
+  Bluetooth (bluez), other (null sinks, Gh0st's parked apps'). The
+  stream's `pa_simple` opens on the picked sink; the system default never
+  changes. Auto follows the picture: `set_hdmi` calls
+  `audio::set_on_hdmi`, and the sound thread opens again on the TV's
+  sink. A wanted sink that isn't there is looked for once a second for 5
+  s (HDMI's comes after the TV's picture), then the panel shows `NO ...
+  SOUND`. `tests/run-sound-test.sh` checks the choices by hand and, with
+  PulseAudio installed, plays through a private server's null sinks;
+  `moonzero-gs sound` lists a device's.
 - moonlight-common-c is fetched at a pinned commit by `build.sh`.
 
 ## Rules for this app
@@ -109,12 +123,13 @@ On a PC: `ONLY=gs ./build.sh`, `TARGET=host ./build.sh`,
 `build/moonzero --sim frames < keys.txt`, `cargo test`, and
 `tests/mock_host.py`, `tests/run-decode-test.sh`,
 `tests/run-input-test.sh`, `tests/run-gyro-test.sh`,
-`tests/run-devices-test.sh`, `tests/run-mock-test.sh` (see README.md,
+`tests/run-devices-test.sh`, `tests/run-sound-test.sh`,
+`tests/run-mock-test.sh` (see README.md,
 Testing on a PC).
 
 GitHub builds every push with `.github/workflows/build.yml`: the same
 Docker build on a native arm64 runner, with `RUN_TESTS=1` (cargo test, the
-key, air mouse, devices and mock-host tests, and a checker error fails the run). Builds of
+key, air mouse, devices, sound and mock-host tests, and a checker error fails the run). Builds of
 `main` replace the `latest` release's `moonzero_arm64.deb` and its
 `.sha256`, which `tools/install.sh` installs on the device. Keep that
 asset name: devices already use the install line.

@@ -253,7 +253,7 @@ int run_stream(const StreamOptions &o) {
     cl.connectionStatusUpdate = cl_status;
     cl.rumble = cl_rumble;
     DECODER_RENDERER_CALLBACKS dr = Video::callbacks();
-    AUDIO_RENDERER_CALLBACKS ar = audio::callbacks(o.sound);
+    AUDIO_RENDERER_CALLBACKS ar = audio::callbacks(o.sound, o.sound_out);
 
     g_connecting = true;
     int r = LiStartConnection(&srv, &cfg, &cl, &dr, &ar, nullptr, 0, nullptr, 0);
@@ -310,6 +310,7 @@ int run_stream(const StreamOptions &o) {
             video.set_hdmi(nullptr);
             hdmi.close();
         }
+        audio::set_on_hdmi(on); // Auto's sound follows the picture
         say("hdmi", on ? "1" : "0");
     };
     bool quit = false;
@@ -435,6 +436,9 @@ int run_stream(const StreamOptions &o) {
             });
             if (!open) break; // the app has gone
         }
+        // The sound thread's word that a wanted output isn't there.
+        std::string sound_note = audio::take_note();
+        if (!sound_note.empty() && !poor) show_label(sound_note, 3000);
         if (label_until > 0 && now_ms() >= label_until) show_label("", 0);
         int64_t t = input.next_tick();
         if (t >= 0 && now_ms() >= t) input.tick(now_ms());

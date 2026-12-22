@@ -10,7 +10,10 @@
 //                      [--bitrate KBPS] [--fit fill|whole] [--sound 1|0]
 //                      [--pc-sound 1|0] [--mode keyboard|mouse|air]
 //                      [--air off|slow|normal|fast] [--hdmi 1|0] [--hw 1|0]
+//                      [--sound-out auto|builtin|hdmi|usb|bluetooth]
 //                      [--keys-fd N]
+//   moonzero-gs sound                       in a terminal: the sound outputs,
+//                                          and which one each setting picks
 //   moonzero-gs gyro [--seconds N]         in a terminal: is there a gyro, and
 //                                          which way the air mouse goes
 //   moonzero-gs hdmi [--seconds N] [--fit fill|whole]
@@ -29,6 +32,7 @@
 #include "gamestream.hpp"
 #include "gyro.hpp"
 #include "hdmi.hpp"
+#include "sinks.hpp"
 #include "testclip.hpp"
 #include "v4l2dec.hpp"
 
@@ -63,6 +67,8 @@ int usage() {
             "          [--fit fill|whole] [--sound 1|0] [--pc-sound 1|0]\n"
             "          [--mode keyboard|mouse|air] [--air off|slow|normal|fast]\n"
             "          [--hdmi 1|0] [--hw 1|0] [--keys-fd N]\n"
+            "          [--sound-out auto|builtin|hdmi|usb|bluetooth]\n"
+            "       moonzero-gs sound\n"
             "       moonzero-gs gyro [--seconds 20]\n"
             "       moonzero-gs hdmi [--seconds 15] [--fit fill|whole]\n"
             "       moonzero-gs decode-test [--hdmi 1] [--loops 5]\n");
@@ -396,6 +402,35 @@ int air_speed(const std::string &s) {
 
 } // namespace
 
+// The sound server's outputs, and what each Sound out setting picks, on
+// the panel and on HDMI.
+static int cmd_sound() {
+    std::vector<mz::Sink> sinks;
+    std::string def, err;
+    if (!mz::list_sinks(sinks, def, err)) {
+        printf("No sound outputs: %s.\n", err.c_str());
+        return 1;
+    }
+    printf("Sound outputs (* is the system's default):\n");
+    for (const auto &s : sinks)
+        printf(" %c %-9s %s\n             %s\n", s.name == def ? '*' : ' ', mz::kind_name(s.kind),
+               s.description.c_str(), s.name.c_str());
+    const struct {
+        const char *name;
+        mz::SoundOut out;
+        bool hdmi;
+    } rows[] = {{"Auto, here", mz::SoundOut::Auto, false},  {"Auto, on HDMI", mz::SoundOut::Auto, true},
+                {"Built-in", mz::SoundOut::Builtin, false}, {"HDMI", mz::SoundOut::Hdmi, false},
+                {"USB", mz::SoundOut::Usb, false},          {"Bluetooth", mz::SoundOut::Bluetooth, false}};
+    printf("Sound out:\n");
+    for (const auto &r : rows) {
+        mz::SinkPick p = mz::pick_sink(sinks, def, r.out, r.hdmi);
+        printf("  %-14s %s%s%s\n", r.name, p.sink.empty() ? "the default" : p.sink.c_str(),
+               p.note.empty() ? "" : " - ", p.note.c_str());
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     // Everything this helper writes is the user's alone: keys and pins.
     umask(077);
@@ -413,6 +448,7 @@ int main(int argc, char **argv) {
     if (cmd == "gyro") return cmd_gyro(opt.count("seconds") ? std::max(1, atoi(opt["seconds"].c_str())) : 20);
     if (cmd == "hdmi")
         return cmd_hdmi(opt.count("seconds") ? std::max(1, atoi(opt["seconds"].c_str())) : 15, opt["fit"] != "whole");
+    if (cmd == "sound") return cmd_sound();
     if (cmd == "decode-test")
         return cmd_decode_test(opt["hdmi"] == "1", opt.count("loops") ? std::clamp(atoi(opt["loops"].c_str()), 1, 100) : 5);
     auto addr = parse_address(opt["host"]);
@@ -443,6 +479,7 @@ int main(int argc, char **argv) {
         o.fit = opt["fit"] == "whole" ? Fit::Whole : Fit::Fill;
         o.sound = opt.count("sound") ? opt["sound"] != "0" : true;
         o.pc_sound = opt["pc-sound"] == "1";
+        o.sound_out = parse_sound_out(opt["sound-out"]);
         o.mode = opt["mode"] == "mouse" ? Input::Mode::Mouse
                  : opt["mode"] == "air" ? Input::Mode::Air
                                         : Input::Mode::Keyboard;

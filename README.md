@@ -9,13 +9,15 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.5.0, GPL-3.0-or-later, by Tri Nguyen.
+0.6.0, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
 > CardputerZero, with the keyboard, on the panel and on HDMI. Hardware
 > decoding (0.4.0) opened on the device but decoded nothing; 0.4.1 fixed
 > how it starts and isn't tried there yet. New in 0.5.0: 1600 x 900, and
-> the stream's size and frame rate on the panel while on HDMI. USB devices (0.3.0) and the air
+> the stream's size and frame rate on the panel while on HDMI. New in
+> 0.6.0, not yet tried on the device: Sound out (speaker, HDMI, USB,
+> Bluetooth). USB devices (0.3.0) and the air
 > mouse (0.2.0) are tested only on a PC.
 
 ## What you need
@@ -48,7 +50,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.5.0_arm64.deb
+sudo apt install ./moonzero_0.6.0_arm64.deb
 ```
 
 ## Build
@@ -75,7 +77,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.5.0_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.6.0_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -152,8 +154,9 @@ Hold Esc for 3 seconds to close moonzero, as any app.
 **HDMI.** Plug a TV into the HDMI port and press **Ctrl+Alt+N** while
 streaming: the picture moves to the TV, scaled to it by the display
 hardware, and the panel says how to bring it back. Ctrl+Alt+N again
-returns it. **Show on: HDMI** in Stream settings starts there. The PC's
-sound still plays on the CardputerZero. The stream keeps its size: for a
+returns it. **Show on: HDMI** in Stream settings starts there. With
+**Sound out: Auto** the sound goes with the picture, to the TV's speakers
+(see Sound below). The stream keeps its size: for a
 TV, 1280 x 720 at 60 fps is the smoothest, for games; 1920 x 1080 at 30
 the sharpest, for a desktop; 1600 x 900 at 30 between. If Gh0st's Desktop
 is open on the TV, close it first: one program drives the TV at a time.
@@ -195,6 +198,26 @@ says how fast each went (`--hdmi 1` shows the hardware's pictures on a TV):
 /usr/share/APPLaunch/bin/moonzero-gs decode-test
 ```
 
+**Sound.** Stream settings' **Sound out** picks where the PC's sound
+plays:
+
+| Sound out | Plays on |
+|---|---|
+| Auto | The TV while the picture is on HDMI, else this device's usual output (the one Gh0st's Settings picks) |
+| Speaker / jack | The built-in speaker, or headphones in the 3.5 mm jack: the sound driver switches to them by itself when they're plugged in |
+| HDMI | The TV's speakers |
+| USB-C / USB | A USB-C headset or adapter, or any USB sound card |
+| Bluetooth | A connected Bluetooth speaker or headphones (pair it in Settings first) |
+
+Only moonzero's sound moves: the system's own output stays as it is. If
+the one picked isn't there, the sound plays as usual and, after looking
+for a few seconds, the screen says so (`NO BLUETOOTH SOUND`). To see the
+outputs and which one each choice picks, run this in a terminal:
+
+```sh
+/usr/share/APPLaunch/bin/moonzero-gs sound
+```
+
 **USB and Bluetooth devices** go to the PC as they are, while the stream
 runs, plugged in before it starts or during it:
 
@@ -223,6 +246,7 @@ closes the app there, as Esc held does.
 | Picture | Fill | Fill crops the sides of a wide picture; Whole shows it all with bars |
 | Sound | On | |
 | Sound on the PC too | Off | |
+| Sound out | Auto | Where the sound plays: Auto (with the picture), Speaker / jack, HDMI, USB-C / USB, Bluetooth |
 | Show on | Screen | The screen here, or a TV on the HDMI port. Ctrl+Alt+N switches in a stream |
 | Start in | Keyboard | Keyboard, mouse or air mouse. Fn+Space or Ctrl+Alt+M switches in a stream |
 | Air mouse | Normal | How far the pointer goes as you turn: Slow, Normal, Fast. Off leaves it out of Fn+Space |
@@ -238,12 +262,13 @@ closes the app there, as Esc held does.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.5.0
+## Limits of 0.6.0
 
 - No finding PCs on the network by themselves (add them by address), no
   HEVC, AV1 or HDR.
-- On HDMI the sound stays on the CardputerZero, and the stream keeps the
-  size it started with.
+- On HDMI the stream keeps the size it started with.
+- Sound out can't play on the speaker while headphones are in the jack:
+  the sound driver switches between them by the jack alone.
 - A gamepad's touchpad, gyro and lights don't reach the PC.
 - Going behind another app (Fn+Tab) or the screen going dark ends the
   stream; the game keeps running on the PC and resumes when you stream it
@@ -286,6 +311,7 @@ tests/run-decode-test.sh                          # H.264 to the panel, as PNGs
 tests/run-input-test.sh                           # keys to the PC
 tests/run-gyro-test.sh                            # the air mouse, on a pretend gyro
 tests/run-devices-test.sh                         # USB keyboards, mice, gamepads, the TV's layout
+tests/run-sound-test.sh                           # which output the sound plays on
 TARGET=host ./build.sh                            # the app too, for this PC
 build/moonzero --sim frames < keys.txt            # each frame as a PNG
 ```

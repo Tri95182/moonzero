@@ -211,7 +211,8 @@ impl Page for Stream {
          remote. Hold D to keep the pointer still while you turn back. The buttons \
          and keys are the mouse's. It needs the standard CardputerZero's gyro.\n\n\
          Fn+Space or Ctrl+Alt+M switches: keyboard, mouse, air mouse.\n\n\
-         Ctrl+Alt+N moves the picture to a TV on the HDMI port, and back.\n\n\
+         Ctrl+Alt+N moves the picture to a TV on the HDMI port, and back. With Sound \
+         out on Auto, the sound goes with it.\n\n\
          A keyboard, mouse or gamepad plugged in goes to the PC as it is, Esc \
          included. On Gh0st OS, allow moonzero every input device when asked."
     }
@@ -271,6 +272,8 @@ impl Page for Stream {
             AIR[s.air].0.into(),
             "--hdmi".into(),
             if s.hdmi { "1" } else { "0" }.into(),
+            "--sound-out".into(),
+            store::OUTS[s.out].0.into(),
             "--hw".into(),
             if s.hw { "1" } else { "0" }.into(),
             "--keys-fd".into(),
