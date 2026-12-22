@@ -138,6 +138,13 @@ bool HwDecoder::open(int w, int h, std::string &err) {
     height_ = h;
     logf("hw decoder: %s, %d input buffers of %zu bytes", device_.c_str(), static_cast<int>(outq_.size()),
          outq_.empty() ? size_t(0) : outq_[0].length);
+    // Pictures now, at the size given above, which bcm2835-codec copies to
+    // CAPTURE. It sends SOURCE_CHANGE only when the stream's size differs
+    // from that, so waiting for the event when it matches waits forever:
+    // the decoder keeps every input buffer and has nowhere to put a
+    // picture (0.4.0 on a CardputerZero). A size that differs still sends
+    // the event, and setup_capture runs again.
+    if (!setup_capture(err)) return false;
     return true;
 }
 
@@ -169,6 +176,14 @@ bool HwDecoder::setup_capture(std::string &err) {
         return false;
     }
     if (f.fmt.pix_mp.pixelformat != V4L2_PIX_FMT_YUV420) {
+        // Ask for the visible height, not the 16s-aligned one: before the
+        // first SOURCE_CHANGE, bcm2835-codec takes the height asked for as
+        // what shows, and aligns the buffer's rows itself.
+        v4l2_selection shown{};
+        shown.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        shown.target = V4L2_SEL_TGT_COMPOSE;
+        if (xioctl(fd_, VIDIOC_G_SELECTION, &shown) == 0 && shown.r.height > 0)
+            f.fmt.pix_mp.height = shown.r.height;
         f.fmt.pix_mp.pixelformat = V4L2_PIX_FMT_YUV420;
         f.fmt.pix_mp.num_planes = 1;
         if (xioctl(fd_, VIDIOC_S_FMT, &f) < 0 || f.fmt.pix_mp.pixelformat != V4L2_PIX_FMT_YUV420) {
@@ -354,9 +369,11 @@ bool HwDecoder::decode(const uint8_t *data, size_t len, int wait_ms, const Got &
         }
     }
     if (idx < 0) {
-        logf("hw decoder: no input buffer came free");
+        if (!stalled_) logf("hw decoder: no input buffer came free: the decoder is taking no input");
+        stalled_ = true;
         return false;
     }
+    stalled_ = false;
     Buf &in = outq_[static_cast<size_t>(idx)];
     if (len > in.length) {
         logf("hw decoder: a frame of %zu bytes is over the input buffers' %zu", len, in.length);

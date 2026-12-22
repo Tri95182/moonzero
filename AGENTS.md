@@ -61,7 +61,12 @@ and unzip it here.
 - Hardware decoding (`src/gs/v4l2dec.*`): a stateful V4L2 M2M client of
   the VideoCore's H.264 decoder (`bcm2835-codec`, found by abilities, not
   by /dev/video10). Access units in on OUTPUT, I420 pictures out on
-  CAPTURE once `V4L2_EVENT_SOURCE_CHANGE` gives the size; each picture's
+  CAPTURE, set up as soon as OUTPUT starts, at the stream's size:
+  bcm2835-codec copies OUTPUT's size to CAPTURE and sends
+  `V4L2_EVENT_SOURCE_CHANGE` only when the stream's differs, so waiting
+  for the event at the right size waits forever (0.4.0: no input buffer
+  ever came back). A differing size sends it, and CAPTURE is set up
+  again. Each picture's
   buffer is also exported as a dma-buf, which HDMI shows without a copy
   (`Hdmi::put_shared`) and hands back with `HwDecoder::release(key)`.
   `Video` falls back to FFmpeg on any failure, or with no picture in 90

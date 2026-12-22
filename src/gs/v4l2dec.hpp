@@ -88,6 +88,7 @@ private:
     std::string device_;
     std::vector<Buf> outq_, capq_;
     bool cap_on_ = false;
+    bool stalled_ = false;       // said once that no input buffer comes back
     int width_ = 0, height_ = 0; // what shows
     int pitch_ = 0, rows_ = 0;   // capture layout
     uint32_t seq_ = 0;           // access units in, as timestamps

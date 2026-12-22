@@ -9,12 +9,13 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.4.0, GPL-3.0-or-later, by Tri Nguyen.
+0.4.1, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
-> CardputerZero, with the keyboard, on the panel and on HDMI. New in 0.4.0
-> and not yet tried on the device: hardware decoding and 1920 x 1080. USB
-> devices (0.3.0) and the air mouse (0.2.0) are tested only on a PC.
+> CardputerZero, with the keyboard, on the panel and on HDMI. Hardware
+> decoding (0.4.0) opened on the device but decoded nothing; 0.4.1 fixes
+> how it starts and isn't tried there yet. USB devices (0.3.0) and the air
+> mouse (0.2.0) are tested only on a PC.
 
 ## What you need
 
@@ -46,7 +47,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.4.0_arm64.deb
+sudo apt install ./moonzero_0.4.1_arm64.deb
 ```
 
 ## Build
@@ -73,7 +74,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.4.0_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.4.1_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -220,7 +221,7 @@ closes the app there, as Esc held does.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.4.0
+## Limits of 0.4.1
 
 - No finding PCs on the network by themselves (add them by address), no
   HEVC, AV1 or HDR.
