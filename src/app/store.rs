@@ -202,6 +202,8 @@ pub const SIZES: [(u32, u32, &str); 6] = [
     (1600, 900, "1600 x 900"),
     (1920, 1080, "1920 x 1080"),
 ];
+/// Frames a second. Below 30 is for a desktop, not for games or video.
+pub const FPS: [u32; 5] = [10, 15, 20, 30, 60];
 /// Bitrates in kbps; 0 is automatic.
 pub const RATES: [u32; 8] = [0, 500, 1000, 2000, 4000, 8000, 12000, 20000];
 
@@ -262,6 +264,8 @@ pub fn has_gyro() -> bool {
 pub struct StreamSettings {
     pub size: usize,
     pub fps: u32,
+    /// Zoom where the pointer is, or where the last zoom was.
+    pub zoom_pointer: bool,
     pub rate: usize,
     pub fill: bool,
     pub sound: bool,
@@ -291,6 +295,7 @@ impl Default for StreamSettings {
             hdmi: false,
             start: Start::Keyboard,
             air: 2,
+            zoom_pointer: true,
         }
     }
 }
@@ -304,7 +309,7 @@ impl StreamSettings {
             self.size = i;
         }
         if let Some(v) = s.get_int("moonzero.fps") {
-            self.fps = if v == 60 { 60 } else { 30 };
+            self.fps = FPS.into_iter().find(|&f| i64::from(f) == v).unwrap_or(30);
         }
         if let Some(v) = s.get_int("moonzero.bitrate") {
             self.rate = RATES.iter().position(|&r| i64::from(r) == v).unwrap_or(0);
@@ -332,6 +337,9 @@ impl StreamSettings {
         } else if s.get_bool("moonzero.mouse") == Some(true) {
             self.start = Start::Mouse; // 0.1's setting
         }
+        if let Some(v) = s.get_bool("moonzero.zoom_pointer") {
+            self.zoom_pointer = v;
+        }
         if let Some(v) = s.get_str("moonzero.air") {
             self.air = AIR.iter().position(|(w, _)| *w == v).unwrap_or(2);
         }
@@ -350,6 +358,7 @@ impl StreamSettings {
         s.set_bool("moonzero.hdmi", self.hdmi);
         s.set_bool("moonzero.hw", self.hw);
         s.set_str("moonzero.start", self.start.word());
+        s.set_bool("moonzero.zoom_pointer", self.zoom_pointer);
         s.set_str("moonzero.air", AIR[self.air].0);
     }
 

@@ -9,9 +9,10 @@
 //!
 //! The helper also reads keyboards, mice and gamepads plugged in (the
 //! `keyboard` permission on Gh0st OS), and takes Ctrl+Alt+M (mode),
-//! Ctrl+Alt+N (the panel or HDMI) and Ctrl+Alt+Shift+Q (end) from any
-//! keyboard. It says `mz input K M P` (how many keyboards, mice, pads),
-//! `mz mouse-back` (a mouse's middle or side button) and `mz hdmi 1|0`.
+//! Ctrl+Alt+= and - (zoom), Ctrl+Alt+V (move the zoomed part), Ctrl+Alt+N
+//! (the panel or HDMI) and Ctrl+Alt+Shift+Q (end) from any keyboard. It says
+//! `mz input K M P` (how many keyboards, mice, pads), `mz mouse-back` (a
+//! mouse's middle or side button) and `mz hdmi 1|0`.
 //!
 //! The lines it sends, one a key:
 //!
@@ -21,6 +22,9 @@
 //! u CODE        released
 //! x             let go of every key and button
 //! mode          keyboard -> mouse -> air mouse (if on) -> keyboard
+//! zoom in|out   closer by a step (3:1, 2:1, 1:1), or back by one
+//! pan           the direction keys move the zoomed part while Fn is held, as
+//!               they do after a zoom; without Fn, until the next pan
 //! hdmi          the panel or a TV through HDMI
 //! show 1|0      draw the stream on the panel, or stop while the app draws
 //! ```
@@ -35,6 +39,9 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 
 const MODE: u32 = 1;
+const ZOOM_IN: u32 = 2;
+const ZOOM_OUT: u32 = 3;
+const PAN: u32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -211,6 +218,10 @@ impl Page for Stream {
          remote. Hold D to keep the pointer still while you turn back. The buttons \
          and keys are the mouse's. It needs the standard CardputerZero's gyro.\n\n\
          Fn+Space or Ctrl+Alt+M switches: keyboard, mouse, air mouse.\n\n\
+         Fn+T zooms in a step, Fn+G zooms out (Ctrl+Alt+= and Ctrl+Alt+- on other \
+         keyboards). The picture follows the pointer, so move it in a mouse mode. Keep \
+         Fn held after Fn+T, Fn+G or Fn+V, and F Z X C move only the picture, in any \
+         mode, until you let go of Fn. A bigger Size in Stream settings shows more detail.\n\n\
          Ctrl+Alt+N moves the picture to a TV on the HDMI port, and back. With Sound \
          out on Auto, the sound goes with it.\n\n\
          A keyboard, mouse or gamepad plugged in goes to the PC as it is, Esc \
@@ -233,6 +244,9 @@ impl Page for Stream {
     fn commands(&self, c: &mut Commands) {
         c.group("Stream");
         c.add(Command::action(MODE, "Keyboard, mouse or air mouse").keys("Fn+Space").keys_only());
+        c.add(Command::action(ZOOM_IN, "Zoom in").keys("Fn+t").keys_only());
+        c.add(Command::action(ZOOM_OUT, "Zoom out").keys("Fn+g").keys_only());
+        c.add(Command::action(PAN, "Move the zoomed part").keys("Fn+v").keys_only());
     }
 
     fn start(&mut self, cx: &mut Cx) {
@@ -270,6 +284,8 @@ impl Page for Stream {
             s.start.word().into(),
             "--air".into(),
             AIR[s.air].0.into(),
+            "--zoom-at".into(),
+            if s.zoom_pointer { "pointer" } else { "last" }.into(),
             "--hdmi".into(),
             if s.hdmi { "1" } else { "0" }.into(),
             "--sound-out".into(),
@@ -376,8 +392,12 @@ impl Page for Stream {
         if !self.held {
             self.show(cx);
         }
-        if id == MODE {
-            self.send("mode\n");
+        match id {
+            MODE => self.send("mode\n"),
+            ZOOM_IN => self.send("zoom in\n"),
+            ZOOM_OUT => self.send("zoom out\n"),
+            PAN => self.send("pan\n"),
+            _ => {}
         }
     }
 

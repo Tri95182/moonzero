@@ -107,6 +107,11 @@ public:
         std::function<void()> mouse_back;
         // How many of each there are now.
         std::function<void(int keyboards, int mice, int pads)> changed;
+        // Keys for the zoomed part, while it is being moved: true if this
+        // one is, and then its release comes too. Neither reaches the PC.
+        // Shift does, as well, and its release always comes here.
+        std::function<bool(uint16_t code)> pan_press;
+        std::function<void(uint16_t code)> pan_release;
     };
 
     explicit Devices(Hooks hooks);
@@ -189,6 +194,7 @@ private:
     };
     std::map<uint16_t, Held> held_;
     std::set<uint16_t> shortcut_keys_;
+    std::map<uint16_t, int> pan_keys_; // held for the zoomed part, by device
     uint16_t pad_mask_ = 0;
     // Rumble asked for by Moonlight, per pad: low, high, and whether new.
     std::mutex rumble_mu_;

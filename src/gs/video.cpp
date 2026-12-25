@@ -133,8 +133,11 @@ int Video::decode_unit(const uint8_t *data, size_t len) {
     // inside a frame's time at 25 fps or more.
     bool ok = hw_->decode(data, len, 40, [this](const HwFrame &f) { return show_hw(f); });
     if (ok && hw_->out() > 0) hw_errors_ = 0;
-    // Three seconds in and not one picture: the decoder isn't working.
-    bool silent = hw_->in() >= 90 && hw_->out() == 0;
+    // Three seconds in and not one picture: the decoder isn't working. By
+    // the clock too, as 90 frames take 9 s at 10 a second.
+    if (hw_->in() <= 1) hw_since_ms_ = now_ms();
+    bool late = hw_->in() >= 90 || (hw_->in() >= 10 && now_ms() - hw_since_ms_ >= 3000);
+    bool silent = late && hw_->out() == 0;
     if (ok && !silent) return DR_OK;
     if (!silent && ++hw_errors_ < 3) return DR_NEED_IDR;
     logf("hardware decoding failed%s; decoding in software from here", silent ? " (no pictures)" : "");
@@ -212,7 +215,19 @@ void Video::show_soft(AVFrame *f) {
 
 void Video::scale(const uint8_t *const data[], const int linesize[], int w, int h, int fmt) {
     int W = screen_.width(), H = screen_.height();
-    if (w != src_w_ || h != src_h_ || fmt != src_fmt_) {
+    // Zoomed: only the part in view is scaled, which costs less than all.
+    const uint8_t *src[4] = {data[0], data[1], data[2], nullptr};
+    int stride[4] = {linesize[0], linesize[1], linesize[2], 0};
+    Rect part;
+    bool zoomed = zoom_ && (fmt == AV_PIX_FMT_YUV420P || fmt == AV_PIX_FMT_YUVJ420P) && zoom_->view(w, h, part);
+    if (zoomed) {
+        src[0] += static_cast<ptrdiff_t>(part.y) * stride[0] + part.x;
+        for (int i = 1; i < 3; i++) src[i] += static_cast<ptrdiff_t>(part.y / 2) * stride[i] + part.x / 2;
+        w = part.w;
+        h = part.h;
+    }
+    if (w != src_w_ || h != src_h_ || fmt != src_fmt_ || zoomed != zoomed_) {
+        zoomed_ = zoomed;
         src_w_ = w;
         src_h_ = h;
         src_fmt_ = fmt;
@@ -236,7 +251,7 @@ void Video::scale(const uint8_t *const data[], const int linesize[], int w, int 
     if (!sws_) return;
     uint8_t *dst[4] = {reinterpret_cast<uint8_t *>(scaled_.data()), nullptr, nullptr, nullptr};
     int dst_stride[4] = {sw_ * 2, 0, 0, 0};
-    sws_scale(sws_, data, linesize, 0, h, dst, dst_stride);
+    sws_scale(sws_, src, stride, 0, h, dst, dst_stride);
 
     std::lock_guard<std::mutex> l(mu_);
     // Fill crops the middle of a picture bigger than the screen; Whole
@@ -266,15 +281,38 @@ void Video::draw_hdmi_note() {
     screen_.put(out_.data());
 }
 
+// The whole screen as a small box in the corner, the part in view filled.
+void Video::draw_map(const Rect &part) {
+    int W = screen_.width(), H = screen_.height();
+    const int mw = 56, mh = 32, mx = W - mw - 8, my = H - mh - 8;
+    int x0 = mx + part.x * mw / 1000, x1 = std::min(mx + mw, x0 + std::max(3, part.w * mw / 1000));
+    int y0 = my + part.y * mh / 1000, y1 = std::min(my + mh, y0 + std::max(3, part.h * mh / 1000));
+    uint16_t bg = rgb(16, 18, 26), edge = rgb(120, 130, 160), fg = rgb(255, 210, 60);
+    for (int y = std::max(0, my - 1); y < my + mh + 1 && y < H; y++)
+        for (int x = std::max(0, mx - 1); x < mx + mw + 1 && x < W; x++) {
+            bool border = y < my || y == my + mh || x < mx || x == mx + mw;
+            bool in = x >= x0 && x < x1 && y >= y0 && y < y1;
+            out_[static_cast<size_t>(y) * static_cast<size_t>(W) + static_cast<size_t>(x)] =
+                border ? edge : in ? fg : bg;
+        }
+}
+
 void Video::present_locked() {
     if (!shown_) return;
     if (hdmi_.load()) return draw_hdmi_note();
     if (back_.empty()) return;
-    if (label_.empty()) {
+    Rect part;
+    bool map = zoom_ && zoom_->map(now_ms(), part);
+    if (label_.empty() && !map) {
         screen_.put(back_.data());
         return;
     }
     out_ = back_;
+    if (map) draw_map(part);
+    if (label_.empty()) {
+        screen_.put(out_.data());
+        return;
+    }
     int W = screen_.width(), H = screen_.height();
     const int scale = 2, pad = 6;
     int tw = font::measure(label_, scale);

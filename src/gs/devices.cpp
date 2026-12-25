@@ -5,6 +5,7 @@
 #include "devices.hpp"
 
 #include "util.hpp"
+#include "zoom.hpp"
 
 #include <Limelight.h>
 
@@ -388,6 +389,8 @@ Devices::Dev &Devices::add(Dev d) {
     return *devs_.back();
 }
 
+static bool is_shift(uint16_t code) { return code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT; }
+
 void Devices::remove(int id) {
     auto it = std::find_if(devs_.begin(), devs_.end(), [&](const auto &d) { return d->id == id; });
     if (it == devs_.end()) return;
@@ -396,11 +399,20 @@ void Devices::remove(int id) {
     for (auto h = held_.begin(); h != held_.end();) {
         if (h->second.dev == id) {
             uint16_t vk = h->second.vk;
+            if (is_shift(h->first) && hooks_.pan_release) hooks_.pan_release(h->first);
             h = held_.erase(h);
             send_key(vk, false, modifiers());
         } else {
             ++h;
         }
+    }
+    for (auto k = pan_keys_.begin(); k != pan_keys_.end();) {
+        if (k->second != id) {
+            ++k;
+            continue;
+        }
+        if (hooks_.pan_release) hooks_.pan_release(k->first);
+        k = pan_keys_.erase(k);
     }
     for (int b : d.buttons) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b);
     pad_gone(d);
@@ -537,7 +549,11 @@ void Devices::key(Dev &d, uint16_t code, int value) {
             return;
         }
         shortcut_keys_.erase(code);
-        if (held_.count(code)) return; // another keyboard holds it already
+        if (held_.count(code) || pan_keys_.count(code)) return; // another keyboard holds it already
+        if (hooks_.pan_press && hooks_.pan_press(code)) {
+            pan_keys_[code] = d.id;
+            return;
+        }
         uint16_t vk = Input::vk_for_code(code);
         if (!vk) return;
         held_[code] = Held{vk, d.id};
@@ -548,11 +564,18 @@ void Devices::key(Dev &d, uint16_t code, int value) {
         if (it != held_.end() && it->second.dev == d.id) send_key(it->second.vk, true, modifiers());
     } else if (value == 0) {
         if (shortcut_keys_.erase(code)) return;
+        auto pan = pan_keys_.find(code);
+        if (pan != pan_keys_.end() && pan->second == d.id) {
+            pan_keys_.erase(pan);
+            if (hooks_.pan_release) hooks_.pan_release(code);
+            return;
+        }
         auto it = held_.find(code);
         if (it == held_.end() || it->second.dev != d.id) return;
         uint16_t vk = it->second.vk;
         held_.erase(it);
         send_key(vk, false, modifiers());
+        if (is_shift(code) && hooks_.pan_release) hooks_.pan_release(code);
     }
 }
 
@@ -562,6 +585,7 @@ void Devices::mouse_button(Dev &d, uint16_t code, int value) {
     if (value) {
         // Gh0st's shell reads the mouse too, and taps Esc for these.
         if (code != BTN_LEFT && code != BTN_RIGHT && hooks_.mouse_back) hooks_.mouse_back();
+        Zoom::end_pan(); // a click lands where it can be seen
         if (d.buttons.insert(b).second) LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, b);
     } else if (d.buttons.erase(b)) {
         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b);
@@ -571,7 +595,7 @@ void Devices::mouse_button(Dev &d, uint16_t code, int value) {
 void Devices::flush_mouse(Dev &d) {
     while (d.dx || d.dy) {
         int mx = std::clamp(d.dx, -32767, 32767), my = std::clamp(d.dy, -32767, 32767);
-        LiSendMouseMoveEvent(static_cast<short>(mx), static_cast<short>(my));
+        Zoom::move_pointer(mx, my);
         d.dx -= mx;
         d.dy -= my;
     }
@@ -646,6 +670,7 @@ void Devices::release_all() {
     for (const auto &h : held_) send_key(h.second.vk, false, mods);
     held_.clear();
     shortcut_keys_.clear();
+    pan_keys_.clear();
     for (auto &d : devs_) {
         for (int b : d->buttons) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b);
         d->buttons.clear();
