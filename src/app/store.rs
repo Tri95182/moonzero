@@ -202,7 +202,7 @@ pub const SIZES: [(u32, u32, &str); 6] = [
     (1600, 900, "1600 x 900"),
     (1920, 1080, "1920 x 1080"),
 ];
-/// Frames a second. Below 30 suits reading and browsing on weak Wi-Fi.
+/// Frames a second. Below 30 is for a desktop, not for games or video.
 pub const FPS: [u32; 5] = [10, 15, 20, 30, 60];
 /// Bitrates in kbps; 0 is automatic.
 pub const RATES: [u32; 8] = [0, 500, 1000, 2000, 4000, 8000, 12000, 20000];

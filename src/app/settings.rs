@@ -40,8 +40,8 @@ impl Page for SettingsPage {
          desktop; 1600 x 900 at 30 between. 1600 x 900 or 1920 x 1080 at 60 fps is \
          more than the decoder keeps up with. On HDMI the screen here shows the frames \
          that arrive each second.\n\n\
-         For reading and browsing, 10 to 20 fps is enough: the picture stays as sharp \
-         with less to send, which helps on weak Wi-Fi.\n\n\
+         For a desktop, 10 to 20 fps is plenty: the picture stays as sharp with less to \
+         send, which helps on weak Wi-Fi. Games and video want 30 or more.\n\n\
          Bitrate: Auto picks one for the size and frame rate. Lower it if the picture \
          stutters on weak Wi-Fi.\n\n\
          Hardware decoding: the chip's own video decoder, up to about 1920 x 1080 at \
