@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds tests/decode_test against the helper's picture code and runs it
 # on a test clip made with ffmpeg: 640x360 H.264, as the stream sends.
-# Writes fill.png and whole.png to look at, in a folder outside the app
+# Writes fill.png, whole.png and big.png to look at, in a folder outside the app
 # (everything in the app folder is checked as part of the app).
 #
 # Needs ./build.sh run first (ONLY=gs is enough), ffmpeg, and Python with
@@ -20,11 +20,16 @@ ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 \
     -f h264 "$out/clip.h264"
 "$out/decode_test" "$out/clip.h264" "$out/fill.raw" fill MOUSE
 "$out/decode_test" "$out/clip.h264" "$out/whole.raw" whole
+# 1080p, whose rows are scaled every other one.
+ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=1920x1080:rate=30 -t 1 \
+    -c:v libx264 -profile:v high -tune zerolatency -x264-params slices=4 -pix_fmt yuv420p \
+    -f h264 "$out/big.h264"
+"$out/decode_test" "$out/big.h264" "$out/big.raw" whole "" 1920x1080
 python3 - "$out" <<'PY'
 import sys
 from PIL import Image
 d = sys.argv[1]
-for name in ("fill", "whole"):
+for name in ("fill", "whole", "big"):
     raw = open(f"{d}/{name}.raw", "rb").read()
     im = Image.frombuffer("RGB", (320, 170), raw, "raw", "BGR;16", 0, 1)
     im.save(f"{d}/{name}.png")

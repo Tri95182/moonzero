@@ -76,6 +76,13 @@ and unzip it here.
   `Video` falls back to FFmpeg on any failure, or with no picture in 90
   frames. `moonzero-gs decode-test` decodes the built-in second of 1080p
   (`src/gs/testclip.bin`, `.incbin`ed by `testclip.cpp`) both ways.
+- The panel's picture (`Video::scale`): the decoder's buffers are mapped
+  uncached, and swscale reading them took 150 ms for a 1080p picture, so
+  `scale` copies the part it needs into plain memory first, every other
+  row when four or more go to one of the panel's (about 30 ms). When two
+  or more frames wait to be decoded, `Video::behind` skips the drawing:
+  the library's queue holds 15, and an overflow counts as frames lost on
+  the network, which shows as WEAK CONNECTION.
 - Sound out (`src/gs/sinks.*`, `audio.*`): the helper lists the sound
   server's sinks with libpulse's async API and sorts them by name and
   properties: built-in (the ES8389, `alsa_output.platform-sound.*`; the
