@@ -257,8 +257,8 @@ closes the app there, as Esc held does.
 | Setting | Default | |
 |---|---|---|
 | Size | 640 x 360 | What the PC sends: 320 x 180 to 1920 x 1080. Bigger is sharper and costs more to decode |
-| Frame rate | 30 fps | 60 is smoother on a strong Wi-Fi link. The decoder keeps up with 1280 x 720 at 60, not 1600 x 900 or 1920 x 1080 at 60 |
-| Bitrate | Auto | About 1 Mbps at 640 x 360, 5 at 1280 x 720, 7.5 at 1600 x 900, 10 at 1920 x 1080, at 30 fps; twice that at 60. Lower it on weak Wi-Fi |
+| Frame rate | 30 fps | 10, 15 or 20 is enough to read and browse, as sharp with less to send. 60 is smoother on a strong Wi-Fi link. The decoder keeps up with 1280 x 720 at 60, not 1600 x 900 or 1920 x 1080 at 60 |
+| Bitrate | Auto | About 1 Mbps at 640 x 360, 5 at 1280 x 720, 7.5 at 1600 x 900, 10 at 1920 x 1080, at 30 fps; twice that at 60, half at 15. Lower it on weak Wi-Fi |
 | Hardware decoding | On | The chip's video decoder; software takes over where it doesn't answer |
 | Picture | Fill | Fill crops the sides of a wide picture; Whole shows it all with bars |
 | Sound | On | |

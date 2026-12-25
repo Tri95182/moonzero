@@ -4,7 +4,7 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::store::{self, AIR, OUTS, RATES, SIZES, Shared, Start};
+use crate::store::{self, AIR, FPS, OUTS, RATES, SIZES, Shared, Start};
 use gh0st_app::prelude::*;
 use gh0st_app::cycle;
 
@@ -40,6 +40,8 @@ impl Page for SettingsPage {
          desktop; 1600 x 900 at 30 between. 1600 x 900 or 1920 x 1080 at 60 fps is \
          more than the decoder keeps up with. On HDMI the screen here shows the frames \
          that arrive each second.\n\n\
+         For reading and browsing, 10 to 20 fps is enough: the picture stays as sharp \
+         with less to send, which helps on weak Wi-Fi.\n\n\
          Bitrate: Auto picks one for the size and frame rate. Lower it if the picture \
          stutters on weak Wi-Fi.\n\n\
          Hardware decoding: the chip's own video decoder, up to about 1920 x 1080 at \
@@ -73,7 +75,10 @@ impl Page for SettingsPage {
         let s = &mut st.stream;
         match i {
             0 => s.size = cycle(s.size, d, SIZES.len()),
-            1 => s.fps = if s.fps == 60 { 30 } else { 60 },
+            1 => {
+                let i = FPS.iter().position(|&f| f == s.fps).unwrap_or(0);
+                s.fps = FPS[cycle(i, d, FPS.len())];
+            }
             2 => s.rate = cycle(s.rate, d, RATES.len()),
             3 => s.hw = !s.hw,
             4 => s.fill = !s.fill,
