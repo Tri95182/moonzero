@@ -27,6 +27,8 @@ enum class Shortcut {
     None,
     Mode, // Ctrl+Alt+M: keyboard, mouse, air mouse
     Hdmi, // Ctrl+Alt+N: the panel or HDMI
+    ZoomIn,  // Ctrl+Alt+=: closer by a step
+    ZoomOut, // Ctrl+Alt+-: back by a step, up to the whole screen
     Quit, // Ctrl+Alt+Shift+Q, as in Moonlight's other clients: end the stream
 };
 

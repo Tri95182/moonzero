@@ -5,6 +5,7 @@
 #include "devices.hpp"
 
 #include "util.hpp"
+#include "zoom.hpp"
 
 #include <Limelight.h>
 
@@ -571,7 +572,7 @@ void Devices::mouse_button(Dev &d, uint16_t code, int value) {
 void Devices::flush_mouse(Dev &d) {
     while (d.dx || d.dy) {
         int mx = std::clamp(d.dx, -32767, 32767), my = std::clamp(d.dy, -32767, 32767);
-        LiSendMouseMoveEvent(static_cast<short>(mx), static_cast<short>(my));
+        Zoom::move_pointer(mx, my);
         d.dx -= mx;
         d.dy -= my;
     }

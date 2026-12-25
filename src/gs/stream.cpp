@@ -9,6 +9,7 @@
 #include "hdmi.hpp"
 #include "hdminote.hpp"
 #include "http.hpp"
+#include "zoom.hpp"
 
 #include <Limelight.h>
 
@@ -119,7 +120,8 @@ std::string end_reason(int code) {
 }
 
 // Reads the app's lines: "d CODE CHAR", "r CODE CHAR", "u CODE", "x",
-// "mode" (keyboard, mouse, air mouse), "hdmi" (the panel or the TV),
+// "mode" (keyboard, mouse, air mouse), "zoom in" and "zoom out" (a
+// step), "hdmi" (the panel or the TV),
 // "show 0|1" (src/app/stream.rs has the list).
 class Commands {
 public:
@@ -209,7 +211,9 @@ int run_stream(const StreamOptions &o) {
         say("error", one_line(err));
         return 1;
     }
+    Zoom zoom(o.width, o.height, screen.width(), screen.height());
     Video video(screen, o.fit, o.hw);
+    video.set_zoom(&zoom);
     Video::use(&video);
 
     STREAM_CONFIGURATION cfg;
@@ -277,9 +281,10 @@ int run_stream(const StreamOptions &o) {
     // pointer only in its mode, while the stream is on the screen.
     AirMouse air;
     bool has_air = o.air > 0 && air.open(o.air, [](int dx, int dy) {
-        LiSendMouseMoveEvent(static_cast<short>(dx), static_cast<short>(dy));
+        Zoom::move_pointer(dx, dy);
     });
     if (o.air > 0 && !has_air) logf("no gyro: no air mouse");
+    Zoom::use(&zoom);
     Input input(o.mode, has_air, [&air](bool hold) { air.set_frozen(hold); });
     Commands cmds(o.keys_fd);
     if (o.keys_fd >= 0) fcntl(o.keys_fd, F_SETFL, fcntl(o.keys_fd, F_GETFL) | O_NONBLOCK);
@@ -305,6 +310,7 @@ int run_stream(const StreamOptions &o) {
                 say("hdmi-failed", one_line(why));
                 return;
             }
+            zoom.off(); // the TV shows it all
             video.set_hdmi(&hdmi);
         } else {
             video.set_hdmi(nullptr);
@@ -322,6 +328,17 @@ int run_stream(const StreamOptions &o) {
             if (!poor) show_label(input.label(), 1200);
             break;
         case Shortcut::Hdmi: set_hdmi(!video.on_hdmi()); break;
+        case Shortcut::ZoomIn:
+        case Shortcut::ZoomOut:
+            if (video.on_hdmi()) {
+                show_label("NO ZOOM ON HDMI", 1500);
+                break;
+            }
+            // At either end the label says where it stands.
+            if (s == Shortcut::ZoomIn) zoom.closer();
+            else zoom.back();
+            show_label(zoom.label(), 1200);
+            break;
         case Shortcut::Quit: quit = true; break;
         case Shortcut::None: break;
         }
@@ -420,6 +437,10 @@ int run_stream(const StreamOptions &o) {
                     input.release_all();
                 } else if (line == "mode") {
                     shortcut(Shortcut::Mode);
+                } else if (line == "zoom in") {
+                    shortcut(Shortcut::ZoomIn);
+                } else if (line == "zoom out") {
+                    shortcut(Shortcut::ZoomOut);
                 } else if (line == "hdmi") {
                     shortcut(Shortcut::Hdmi);
                 } else if (line == "show 1") {
@@ -439,7 +460,7 @@ int run_stream(const StreamOptions &o) {
         // The sound thread's word that a wanted output isn't there.
         std::string sound_note = audio::take_note();
         if (!sound_note.empty() && !poor) show_label(sound_note, 3000);
-        if (label_until > 0 && now_ms() >= label_until) show_label("", 0);
+        if (label_until > 0 && now_ms() >= label_until) show_label(poor ? "WEAK CONNECTION" : "", 0);
         int64_t t = input.next_tick();
         if (t >= 0 && now_ms() >= t) input.tick(now_ms());
     }
@@ -448,6 +469,7 @@ int run_stream(const StreamOptions &o) {
     input.release_all();
     devices.release_all();
     g_devices = nullptr;
+    Zoom::use(nullptr);
     video.set_shown(false);
     // The TV gives the decoder's pictures back before the decoder goes.
     video.set_hdmi(nullptr);

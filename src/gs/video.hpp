@@ -13,6 +13,7 @@
 #include "hdmi.hpp"
 #include "screen.hpp"
 #include "v4l2dec.hpp"
+#include "zoom.hpp"
 
 #include <Limelight.h>
 
@@ -59,6 +60,9 @@ public:
     void set_hdmi(Hdmi *hdmi);
     bool on_hdmi() const { return hdmi_.load() != nullptr; }
     void redraw();
+    // Shows the part of the picture this one says, on the panel. Set it
+    // before the stream starts.
+    void set_zoom(const Zoom *zoom) { zoom_ = zoom; }
 
     int frames() const { return frames_; }
     // Whether the hardware decodes now, and the mean time from a frame
@@ -77,6 +81,7 @@ private:
     void scale(const uint8_t *const data[], const int linesize[], int w, int h, int fmt);
     void present_locked();
     void draw_hdmi_note();
+    void draw_map(const Rect &part);
     void add_latency(double ms);
 
     Screen &screen_;
@@ -90,7 +95,9 @@ private:
     std::vector<uint16_t> back_;   // the screen, without the label
     std::vector<uint16_t> out_;    // the screen, with the label
     int sw_ = 0, sh_ = 0;          // scaled size
-    int src_w_ = 0, src_h_ = 0, src_fmt_ = -1;
+    int src_w_ = 0, src_h_ = 0, src_fmt_ = -1; // what sws_ scales: the picture, or a part
+    bool zoomed_ = false;
+    const Zoom *zoom_ = nullptr;
     std::mutex mu_;
     bool shown_ = false;
     bool have_frame_ = false;

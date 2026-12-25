@@ -26,7 +26,7 @@ and unzip it here.
 - The stream page is a raw-key page. It gives the helper the screen with
   `hold_screen(true)` and sends it every key over a socket pair
   (`--keys-fd`): `d CODE CHAR`, `r CODE CHAR`, `u CODE`, `x` (let go of
-  everything), `mode` (keyboard, mouse, air mouse), `hdmi`, `show 0|1`
+  everything), `mode` (keyboard, mouse, air mouse), `zoom in|out`, `hdmi`, `show 0|1`
   (the list is at the top of `src/app/stream.rs`). Esc closes the page; the SDK sends the helper
   SIGTERM, and it must exit within 3 s.
 - The air mouse (`src/gs/gyro.*`) reads the BMI270 through IIO files
@@ -35,8 +35,8 @@ and unzip it here.
   shown: the I2C bus is the keyboard's too. `AirMath` is the motion, with
   no files or threads, for `tests/gyro_test.cpp`. `moonzero-gs gyro`
   checks a device by hand.
-- Shortcuts (`Shortcut` in `input.hpp`): Ctrl+Alt+M mode, Ctrl+Alt+N
-  HDMI, Ctrl+Alt+Shift+Q end, from the raw keys and any USB keyboard;
+- Shortcuts (`Shortcut` in `input.hpp`): Ctrl+Alt+M mode, Ctrl+Alt+=
+  and - zoom, Ctrl+Alt+N HDMI, Ctrl+Alt+Shift+Q end, from the raw keys and any USB keyboard;
   their letter never reaches the PC.
 - USB and Bluetooth keyboards, mice and gamepads (`src/gs/devices.*`) are
   read by the helper from `/dev/input`, bus USB or Bluetooth only, so the
@@ -46,6 +46,10 @@ and unzip it here.
   says `mz mouse-back`, and the stream page's `back` waits 150 ms before
   taking an Esc as the user's. `Pad` maps evdev pads to Xbox-style
   controller events; `tests/devices_test.cpp` feeds it by hand.
+- Zoom (`src/gs/zoom.*`): the panel shows a part of the picture that
+  follows the pointer. The PC never says where its pointer is, so while
+  zoomed `Zoom` keeps it and sends absolute positions. Every relative move
+  goes through `Zoom::move_pointer`. `tests/zoom_test.cpp` checks it.
 - HDMI (`src/gs/hdmi.*`) drives the DRM card whose driver is `vc4`
   (libdrm): the decoded YUV 4:2:0 frames on the primary plane, which the
   display hardware scales, handed over by a thread of its own: software

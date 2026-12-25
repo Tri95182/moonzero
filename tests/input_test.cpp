@@ -30,6 +30,10 @@ int LiSendMouseMoveEvent(short dx, short dy) {
     sent.push_back("move " + std::to_string(dx) + " " + std::to_string(dy));
     return 0;
 }
+int LiSendMousePositionEvent(short x, short y, short, short) {
+    sent.push_back("at " + std::to_string(x) + " " + std::to_string(y));
+    return 0;
+}
 int LiSendMouseButtonEvent(char action, int button) {
     sent.push_back(std::string(action == BUTTON_ACTION_PRESS ? "press " : "release ") + std::to_string(button));
     return 0;

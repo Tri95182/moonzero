@@ -3,6 +3,7 @@
 #include "input.hpp"
 
 #include "util.hpp"
+#include "zoom.hpp"
 
 #include <Limelight.h>
 
@@ -175,6 +176,8 @@ Shortcut shortcut_for(uint16_t code, uint8_t mods) {
     if (code == kQ && shift) return Shortcut::Quit;
     if (code == kM && !shift) return Shortcut::Mode;
     if (code == kN && !shift) return Shortcut::Hdmi;
+    if (code == K_EQUAL && !shift) return Shortcut::ZoomIn;
+    if (code == K_MINUS && !shift) return Shortcut::ZoomOut;
     return Shortcut::None;
 }
 
@@ -393,7 +396,7 @@ void Input::mouse_down(uint16_t code, int64_t now) {
     if (!was_moving) {
         moving_since_ = now;
         last_tick_ = now;
-        LiSendMouseMoveEvent(static_cast<short>(dx * speed(0, fast_)), static_cast<short>(dy * speed(0, fast_)));
+        Zoom::move_pointer(dx * speed(0, fast_), dy * speed(0, fast_));
     }
 }
 
@@ -506,7 +509,7 @@ void Input::tick(int64_t now) {
     // Catch up on ticks a slow loop missed, without a jump.
     int64_t ticks = std::min<int64_t>((now - last_tick_) / kTickMs, 4);
     int s = speed(now - moving_since_, fast_) * static_cast<int>(ticks);
-    if (dx || dy) LiSendMouseMoveEvent(static_cast<short>(dx * s), static_cast<short>(dy * s));
+    if (dx || dy) Zoom::move_pointer(dx * s, dy * s);
     last_tick_ += ticks * kTickMs;
 }
 

@@ -113,6 +113,8 @@ key held down stays held, as for walking in a game:
 |---|---|
 | Esc | Ends the stream |
 | Fn+Space, or Ctrl+Alt+M | Switches: keyboard, mouse, air mouse |
+| Fn+T, or Ctrl+Alt+= | Zooms in a step (see Zoom below) |
+| Fn+G, or Ctrl+Alt+- | Zooms out a step |
 | Ctrl+Alt+N | Moves the picture to a TV on the HDMI port, and back |
 | Ctrl+Alt+Shift+Q | Ends the stream, from any keyboard |
 | Fn+H | Help; any key afterwards goes back to the stream |
@@ -148,6 +150,21 @@ in every mode; their letter never reaches the PC. On the built-in
 keyboard, hold Alt, then press Ctrl and the letter.
 
 Hold Esc for 3 seconds to close moonzero, as any app.
+
+### Zoom
+
+A desktop squeezed onto 320 x 170 is hard to read. **Fn+T** shows a part of
+it bigger: 3, 2, then 1 of the stream's pixels to one of the screen's.
+**Fn+G** goes back a step, up to the whole screen. The part follows the pointer, so switch to mouse or
+air mouse (Fn+Space) to look around. A small map in the corner shows where
+the part is.
+
+The detail comes from the stream: at 640 x 360 there is one step, 1:1. For
+text, set **Size** to 1280 x 720 or 1920 x 1080 in Stream settings.
+
+While zoomed, moonzero sends the pointer as a place on the screen, not as a
+move. The first zoom puts it in the middle. Games that want relative moves
+need the whole screen. HDMI always shows the whole screen.
 
 ### A TV, and USB keyboards, mice and gamepads
 
