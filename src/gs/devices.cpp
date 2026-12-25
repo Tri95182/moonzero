@@ -389,6 +389,8 @@ Devices::Dev &Devices::add(Dev d) {
     return *devs_.back();
 }
 
+static bool is_shift(uint16_t code) { return code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT; }
+
 void Devices::remove(int id) {
     auto it = std::find_if(devs_.begin(), devs_.end(), [&](const auto &d) { return d->id == id; });
     if (it == devs_.end()) return;
@@ -397,6 +399,7 @@ void Devices::remove(int id) {
     for (auto h = held_.begin(); h != held_.end();) {
         if (h->second.dev == id) {
             uint16_t vk = h->second.vk;
+            if (is_shift(h->first) && hooks_.pan_release) hooks_.pan_release(h->first);
             h = held_.erase(h);
             send_key(vk, false, modifiers());
         } else {
@@ -572,6 +575,7 @@ void Devices::key(Dev &d, uint16_t code, int value) {
         uint16_t vk = it->second.vk;
         held_.erase(it);
         send_key(vk, false, modifiers());
+        if (is_shift(code) && hooks_.pan_release) hooks_.pan_release(code);
     }
 }
 

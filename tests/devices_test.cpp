@@ -224,6 +224,12 @@ int main() {
         report(pd, k, {ev(EV_KEY, KEY_RIGHT, 0)});
         expect("then Right is the PC's", {"down 27 m0", "up 27 m0"});
         z.toggle_pan();
+        report(pd, k, {ev(EV_KEY, KEY_LEFTSHIFT, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_A, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_A, 0)});
+        report(pd, k, {ev(EV_KEY, KEY_LEFTSHIFT, 0)});
+        expect("Shift held while panning, then A: Shift+A", {"down A0 m1", "down 41 m1", "up 41 m1", "up A0 m0"});
+        z.toggle_pan();
         report(pd, k, {ev(EV_KEY, KEY_LEFT, 1)});
         pd.remove_fake(k);
         check("a keyboard unplugged with Left held stops it", in.next_tick() < 0);

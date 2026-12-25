@@ -368,20 +368,25 @@ bool Input::pan_while_fn() {
     return fn_pan_;
 }
 
+// A direction still held as panning ends doesn't go on to move the pointer.
+// Shift, if held, is still the mouse modes' speed.
+void Input::stop_moving() {
+    dirs_.clear();
+    if (mode_ == Mode::Keyboard) fast_ = false;
+}
+
 void Input::end_fn_pan() {
     if (!fn_pan_) return;
     fn_pan_ = false;
-    // A direction still held doesn't go on to move the pointer.
-    dirs_.clear();
-    fast_ = false;
+    stop_moving();
     set_hold(false);
     Zoom::end_pan();
 }
 
 bool Input::pan_press(uint16_t code, int64_t now) { return Zoom::panning() && pan_down(code, now); }
 
-// While the zoomed part is being moved, in any mode: the direction keys and
-// Shift move it, Enter and Space end that, and any other key ends it and
+// While the zoomed part is being moved, in any mode: the direction keys
+// move it, faster with Shift, Enter and Space end that, and any other key ends it and
 // goes on to the PC. True if the key stops here.
 bool Input::pan_down(uint16_t code, int64_t now) {
     switch (code) {
@@ -392,17 +397,17 @@ bool Input::pan_down(uint16_t code, int64_t now) {
     case K_Z:
     case K_LEFT:
     case K_C:
-    case K_RIGHT:
+    case K_RIGHT: mouse_down(code, now); return true;
+    // Speed, and still Shift on the PC: the key that ends this may need it.
     case K_LEFTSHIFT:
-    case K_RIGHTSHIFT: mouse_down(code, now); return true;
+    case K_RIGHTSHIFT: fast_ = true; return false;
     case K_ENTER:
     case K_SPACE: shortcut_keys_.insert(code); break;
     default:
         if (modifier_of(code) || code == K_SYM) return false; // a shortcut may follow
     }
     end_fn_pan();
-    dirs_.clear();
-    fast_ = false;
+    stop_moving();
     Zoom::end_pan();
     return code == K_ENTER || code == K_SPACE;
 }
@@ -520,9 +525,9 @@ void Input::release(uint16_t code, int64_t now) {
         return;
     }
     if (shortcut_keys_.erase(code)) return;
-    // Directions and Shift are down in keyboard mode only from panning.
-    bool panned = dirs_.count(code) || (fast_ && modifier_of(code) == MODIFIER_SHIFT && !held_.count(code));
-    if (mode_ != Mode::Keyboard || panned) mouse_up(code, now);
+    // Directions and speed are there in keyboard mode only from panning.
+    if (mode_ == Mode::Keyboard && modifier_of(code) == MODIFIER_SHIFT) fast_ = false;
+    if (mode_ != Mode::Keyboard || dirs_.count(code)) mouse_up(code, now);
     else key_up(code);
 }
 
@@ -567,8 +572,7 @@ int64_t Input::next_tick() const { return dirs_.empty() ? -1 : last_tick_ + kTic
 void Input::tick(int64_t now) {
     if (dirs_.empty() || now < last_tick_ + kTickMs) return;
     if (mode_ == Mode::Keyboard && !Zoom::panning()) { // it ended with the key held
-        dirs_.clear();
-        fast_ = false;
+        stop_moving();
         return;
     }
     int dx = 0, dy = 0;

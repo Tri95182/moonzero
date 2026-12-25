@@ -109,6 +109,7 @@ public:
         std::function<void(int keyboards, int mice, int pads)> changed;
         // Keys for the zoomed part, while it is being moved: true if this
         // one is, and then its release comes too. Neither reaches the PC.
+        // Shift does, as well, and its release always comes here.
         std::function<bool(uint16_t code)> pan_press;
         std::function<void(uint16_t code)> pan_release;
     };

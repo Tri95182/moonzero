@@ -109,6 +109,7 @@ private:
     std::shared_ptr<HwDecoder> hw_; // the decoder's thread's alone
     std::atomic<bool> hardware_{false};
     int hw_errors_ = 0;
+    int64_t hw_since_ms_ = 0; // its first frame in
     int width_ = 0, height_ = 0; // the stream's
     std::atomic<int64_t> lat_us_{0};
     std::atomic<int> lat_n_{0};

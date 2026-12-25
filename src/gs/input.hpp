@@ -87,6 +87,7 @@ private:
     void key_up(uint16_t code);
     bool pan_down(uint16_t code, int64_t now);
     void end_fn_pan();
+    void stop_moving();
     void mouse_down(uint16_t code, int64_t now);
     void mouse_up(uint16_t code, int64_t now);
     uint8_t modifiers() const;

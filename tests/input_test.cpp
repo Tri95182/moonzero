@@ -327,6 +327,15 @@ int main() {
         check_shortcut("Fn alone doesn't end panning without it", pans(), mz::Shortcut::Pan);
         z.toggle_pan();
         check_shortcut("and it has ended", mz::Zoom::panning() ? mz::Shortcut::Pan : mz::Shortcut::None, mz::Shortcut::None);
+        // Shift is speed while the part moves, and still Shift.
+        z.closer();
+        z.toggle_pan();
+        sent.clear();
+        k.press(42, 0, 1120);
+        k.press(30, 'A', 1130);
+        k.release(30, 1140);
+        k.release(42, 1150);
+        expect("Shift held while panning, then A: Shift+A", {"down A0 m1", "down 41 m1", "up 41 m1", "up A0 m0"});
         // The air mouse is still only while the part moves.
         bool frozen = false;
         z.off();

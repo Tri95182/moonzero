@@ -133,8 +133,11 @@ int Video::decode_unit(const uint8_t *data, size_t len) {
     // inside a frame's time at 25 fps or more.
     bool ok = hw_->decode(data, len, 40, [this](const HwFrame &f) { return show_hw(f); });
     if (ok && hw_->out() > 0) hw_errors_ = 0;
-    // Three seconds in and not one picture: the decoder isn't working.
-    bool silent = hw_->in() >= 90 && hw_->out() == 0;
+    // Three seconds in and not one picture: the decoder isn't working. By
+    // the clock too, as 90 frames take 9 s at 10 a second.
+    if (hw_->in() <= 1) hw_since_ms_ = now_ms();
+    bool late = hw_->in() >= 90 || (hw_->in() >= 10 && now_ms() - hw_since_ms_ >= 3000);
+    bool silent = late && hw_->out() == 0;
     if (ok && !silent) return DR_OK;
     if (!silent && ++hw_errors_ < 3) return DR_NEED_IDR;
     logf("hardware decoding failed%s; decoding in software from here", silent ? " (no pictures)" : "");
