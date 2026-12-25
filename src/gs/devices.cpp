@@ -403,6 +403,14 @@ void Devices::remove(int id) {
             ++h;
         }
     }
+    for (auto k = pan_keys_.begin(); k != pan_keys_.end();) {
+        if (k->second != id) {
+            ++k;
+            continue;
+        }
+        if (hooks_.pan_release) hooks_.pan_release(k->first);
+        k = pan_keys_.erase(k);
+    }
     for (int b : d.buttons) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b);
     pad_gone(d);
     if (d.fd >= 0) {
@@ -538,7 +546,11 @@ void Devices::key(Dev &d, uint16_t code, int value) {
             return;
         }
         shortcut_keys_.erase(code);
-        if (held_.count(code)) return; // another keyboard holds it already
+        if (held_.count(code) || pan_keys_.count(code)) return; // another keyboard holds it already
+        if (hooks_.pan_press && hooks_.pan_press(code)) {
+            pan_keys_[code] = d.id;
+            return;
+        }
         uint16_t vk = Input::vk_for_code(code);
         if (!vk) return;
         held_[code] = Held{vk, d.id};
@@ -549,6 +561,12 @@ void Devices::key(Dev &d, uint16_t code, int value) {
         if (it != held_.end() && it->second.dev == d.id) send_key(it->second.vk, true, modifiers());
     } else if (value == 0) {
         if (shortcut_keys_.erase(code)) return;
+        auto pan = pan_keys_.find(code);
+        if (pan != pan_keys_.end() && pan->second == d.id) {
+            pan_keys_.erase(pan);
+            if (hooks_.pan_release) hooks_.pan_release(code);
+            return;
+        }
         auto it = held_.find(code);
         if (it == held_.end() || it->second.dev != d.id) return;
         uint16_t vk = it->second.vk;
@@ -648,6 +666,7 @@ void Devices::release_all() {
     for (const auto &h : held_) send_key(h.second.vk, false, mods);
     held_.clear();
     shortcut_keys_.clear();
+    pan_keys_.clear();
     for (auto &d : devs_) {
         for (int b : d->buttons) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b);
         d->buttons.clear();

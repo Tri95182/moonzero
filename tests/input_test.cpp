@@ -327,6 +327,25 @@ int main() {
         check_shortcut("Fn alone doesn't end panning without it", pans(), mz::Shortcut::Pan);
         z.toggle_pan();
         check_shortcut("and it has ended", mz::Zoom::panning() ? mz::Shortcut::Pan : mz::Shortcut::None, mz::Shortcut::None);
+        // The air mouse is still only while the part moves.
+        bool frozen = false;
+        z.off();
+        Input air(Input::Mode::Air, true, [&](bool on) { frozen = on; });
+        auto is = [&] { return frozen ? mz::Shortcut::Pan : mz::Shortcut::None; };
+        air.press(389, 0, 1200);
+        z.closer();
+        air.pan_while_fn();
+        check_shortcut("panning holds the air mouse still", is(), mz::Shortcut::Pan);
+        z.back();
+        air.pan_while_fn();
+        check_shortcut("zoomed out with Fn held, it moves again", is(), mz::Shortcut::None);
+        air.release(389, 1210);
+        air.press(389, 0, 1220);
+        air.toggle();
+        z.closer();
+        check_shortcut("Fn+Space then Fn+T, Fn never let go: pans", air.pan_while_fn() ? mz::Shortcut::Pan : mz::Shortcut::None, mz::Shortcut::Pan);
+        air.release(389, 1230);
+        check_shortcut("and Fn up ends that", pans(), mz::Shortcut::None);
         mz::Zoom::use(nullptr);
     }
 

@@ -360,12 +360,11 @@ void Input::key_up(uint16_t code) {
     if (h.synthetic_shift) send_key(VK_LSHIFT, false, mods);
 }
 
-// While the zoomed part is being moved, in any mode: the direction keys and
-// Shift move it, Enter and Space end that, and any other key ends it and
-// goes on to the PC. True if the key stops here.
 bool Input::pan_while_fn() {
+    bool was = fn_pan_;
     fn_pan_ = fn_ && Zoom::begin_pan();
-    if (fn_pan_) set_hold(true); // tilting doesn't move it too
+    // Tilting doesn't move it too; zoomed out again, it's the pointer's.
+    if (fn_pan_ || was) set_hold(fn_pan_);
     return fn_pan_;
 }
 
@@ -379,6 +378,11 @@ void Input::end_fn_pan() {
     Zoom::end_pan();
 }
 
+bool Input::pan_press(uint16_t code, int64_t now) { return Zoom::panning() && pan_down(code, now); }
+
+// While the zoomed part is being moved, in any mode: the direction keys and
+// Shift move it, Enter and Space end that, and any other key ends it and
+// goes on to the PC. True if the key stops here.
 bool Input::pan_down(uint16_t code, int64_t now) {
     switch (code) {
     case K_F:
@@ -486,7 +490,7 @@ Shortcut Input::press(uint16_t code, uint32_t ch, int64_t now) {
         return s;
     }
     shortcut_keys_.erase(code); // its release was lost
-    if (Zoom::panning() && pan_down(code, now)) return Shortcut::None;
+    if (pan_press(code, now)) return Shortcut::None;
     if (mode_ != Mode::Keyboard) mouse_down(code, now);
     else key_down(code, ch);
     return Shortcut::None;
@@ -547,7 +551,9 @@ void Input::release_all() {
 }
 
 Input::Mode Input::toggle() {
+    bool fn = fn_;
     release_all();
+    fn_ = fn; // still held from Fn+Space: Fn+T may follow
     switch (mode_) {
     case Mode::Keyboard: mode_ = Mode::Mouse; break;
     case Mode::Mouse: mode_ = air_ ? Mode::Air : Mode::Keyboard; break;

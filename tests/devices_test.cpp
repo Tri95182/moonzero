@@ -7,6 +7,7 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/gs/devices.hpp"
+#include "../src/gs/zoom.hpp"
 #include "../src/gs/hdmi.hpp"
 #include "../src/gs/hdminote.hpp"
 
@@ -186,6 +187,47 @@ int main() {
         check("a pad is a pad", xbox().gamepad() && !xbox().keyboard() && !xbox().mouse());
         check("a pad's motion sensors are nothing", !motion.gamepad() && !motion.mouse());
         check("a pad's touchpad is nothing", !touchpad.gamepad() && !touchpad.mouse());
+    }
+
+    // ---- A keyboard moving the zoomed part
+    {
+        mz::Zoom z(1920, 1080, 320, 170);
+        mz::Zoom::use(&z);
+        mz::Input in(mz::Input::Mode::Keyboard);
+        Devices pd(Devices::Hooks{
+            [&](Shortcut s) { if (s == Shortcut::Pan) z.toggle_pan(); }, nullptr, nullptr,
+            [&](uint16_t c) { return in.pan_press(c, 0); }, [&](uint16_t c) { in.release(c, 0); }});
+        int k = pd.add_fake(keyboard());
+        z.closer();
+        report(pd, k, {ev(EV_KEY, KEY_LEFTCTRL, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_LEFTALT, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_V, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_V, 0)});
+        report(pd, k, {ev(EV_KEY, KEY_LEFTALT, 0)});
+        report(pd, k, {ev(EV_KEY, KEY_LEFTCTRL, 0)});
+        sent.clear();
+        mz::Rect a, b, c;
+        z.view(1920, 1080, a);
+        report(pd, k, {ev(EV_KEY, KEY_RIGHT, 1)});
+        in.tick(100);
+        report(pd, k, {ev(EV_KEY, KEY_RIGHT, 0)});
+        z.view(1920, 1080, b);
+        check("Ctrl+Alt+V, then its Right moves the zoomed part", b.x > a.x && b.y == a.y);
+        in.tick(200);
+        z.view(1920, 1080, c);
+        check("until it is let go", c.x == b.x);
+        report(pd, k, {ev(EV_KEY, KEY_ENTER, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_ENTER, 0)});
+        check("Enter ends that", !mz::Zoom::panning());
+        expect("and none of it reached the PC", {});
+        report(pd, k, {ev(EV_KEY, KEY_RIGHT, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_RIGHT, 0)});
+        expect("then Right is the PC's", {"down 27 m0", "up 27 m0"});
+        z.toggle_pan();
+        report(pd, k, {ev(EV_KEY, KEY_LEFT, 1)});
+        pd.remove_fake(k);
+        check("a keyboard unplugged with Left held stops it", in.next_tick() < 0);
+        mz::Zoom::use(nullptr);
     }
 
     // ---- Keyboard

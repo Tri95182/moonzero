@@ -25,12 +25,12 @@ namespace mz {
 // never reaches the PC.
 enum class Shortcut {
     None,
-    Mode, // Ctrl+Alt+M: keyboard, mouse, air mouse
-    Hdmi, // Ctrl+Alt+N: the panel or HDMI
+    Mode,    // Ctrl+Alt+M: keyboard, mouse, air mouse
+    Hdmi,    // Ctrl+Alt+N: the panel or HDMI
     ZoomIn,  // Ctrl+Alt+=: closer by a step
     ZoomOut, // Ctrl+Alt+-: back by a step, up to the whole screen
     Pan,     // Ctrl+Alt+V: the direction keys move the part in view, or stop that
-    Quit, // Ctrl+Alt+Shift+Q, as in Moonlight's other clients: end the stream
+    Quit,    // Ctrl+Alt+Shift+Q, as in Moonlight's other clients: end the stream
 };
 
 // The shortcut a key press makes with these modifiers (MODIFIER_*).
@@ -57,6 +57,9 @@ public:
     // While Fn stays held, the direction keys move the zoomed part. False
     // when Fn isn't down or nothing is zoomed.
     bool pan_while_fn();
+    // A key from another keyboard, while the zoomed part is being moved.
+    // True if it was for that: its release then comes to release().
+    bool pan_press(uint16_t code, int64_t now);
     // Keyboard, mouse, air mouse (if there is one), keyboard.
     Mode toggle();
     Mode mode() const { return mode_; }

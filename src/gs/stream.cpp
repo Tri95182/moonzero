@@ -360,6 +360,8 @@ int run_stream(const StreamOptions &o) {
         [](int keyboards, int mice, int pads) {
             say("input", std::to_string(keyboards) + " " + std::to_string(mice) + " " + std::to_string(pads));
         },
+        [&input](uint16_t code) { return input.pan_press(code, now_ms()); },
+        [&input](uint16_t code) { input.release(code, now_ms()); },
     });
     devices.set_wake(wake);
     g_devices = &devices;
@@ -432,7 +434,7 @@ int run_stream(const StreamOptions &o) {
             show_label("WEAK CONNECTION", 0);
         } else if (pq == 0 && poor) {
             poor = false;
-            show_label("", 0);
+            show_label(was_pan ? "MOVE VIEW" : "", 0);
         }
         if (n > 1 && p[1].revents) {
             bool open = cmds.read([&](const std::string &line) {
@@ -474,10 +476,11 @@ int run_stream(const StreamOptions &o) {
         if (!sound_note.empty() && !poor) show_label(sound_note, 3000);
         // Moving the part without Fn held, the label stays: the keys differ.
         bool pan = Zoom::panning() && !input.fn_held();
-        if (pan != was_pan) show_label(pan ? "MOVE VIEW" : "", 0);
+        const char *standing = pan ? "MOVE VIEW" : poor ? "WEAK CONNECTION" : "";
+        // As it ends, a label for a moment, such as the mode's, stays its time.
+        if (pan != was_pan && (pan || label_until == 0)) show_label(standing, 0);
         was_pan = pan;
-        if (label_until > 0 && now_ms() >= label_until)
-            show_label(pan ? "MOVE VIEW" : poor ? "WEAK CONNECTION" : "", 0);
+        if (label_until > 0 && now_ms() >= label_until) show_label(standing, 0);
         int64_t t = input.next_tick();
         if (t >= 0 && now_ms() >= t) input.tick(now_ms());
     }

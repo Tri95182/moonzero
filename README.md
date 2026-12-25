@@ -173,8 +173,9 @@ text, set **Size** to 1280 x 720 or 1920 x 1080 in Stream settings.
 The PC never says where its pointer is, so the first zoom puts it in the
 middle. From then on moonzero sends it as a place on the screen, not as a
 move, and the next zoom finds it, unless the PC's own mouse moved it. Games
-that want relative moves need a stream that hasn't been zoomed, or **Zoom at: Last place** in Stream
-settings, which never touches the pointer. HDMI always shows the whole screen.
+that want relative moves need a stream that hasn't been zoomed, or **Zoom
+at: Last place** in Stream settings, which never touches the pointer. HDMI
+always shows the whole screen.
 
 ### A TV, and USB keyboards, mice and gamepads
 

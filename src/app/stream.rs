@@ -10,8 +10,9 @@
 //! The helper also reads keyboards, mice and gamepads plugged in (the
 //! `keyboard` permission on Gh0st OS), and takes Ctrl+Alt+M (mode),
 //! Ctrl+Alt+= and - (zoom), Ctrl+Alt+V (move the zoomed part), Ctrl+Alt+N
-//! (the panel or HDMI) and Ctrl+Alt+Shift+Q (end) from any keyboard. It says `mz input K M P` (how many keyboards, mice, pads),
-//! `mz mouse-back` (a mouse's middle or side button) and `mz hdmi 1|0`.
+//! (the panel or HDMI) and Ctrl+Alt+Shift+Q (end) from any keyboard. It says
+//! `mz input K M P` (how many keyboards, mice, pads), `mz mouse-back` (a
+//! mouse's middle or side button) and `mz hdmi 1|0`.
 //!
 //! The lines it sends, one a key:
 //!
