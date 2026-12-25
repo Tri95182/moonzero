@@ -115,6 +115,7 @@ key held down stays held, as for walking in a game:
 | Fn+Space, or Ctrl+Alt+M | Switches: keyboard, mouse, air mouse |
 | Fn+T, or Ctrl+Alt+= | Zooms in a step (see Zoom below) |
 | Fn+G, or Ctrl+Alt+- | Zooms out a step |
+| Fn kept held after Fn+T, Fn+G or Fn+V, with F Z X C | While zoomed: moves the picture, not the pointer, until Fn is let go. Without an Fn key: Ctrl+Alt+V |
 | Ctrl+Alt+N | Moves the picture to a TV on the HDMI port, and back |
 | Ctrl+Alt+Shift+Q | Ends the stream, from any keyboard |
 | Fn+H | Help; any key afterwards goes back to the stream |
@@ -155,16 +156,25 @@ Hold Esc for 3 seconds to close moonzero, as any app.
 
 A desktop squeezed onto 320 x 170 is hard to read. **Fn+T** shows a part of
 it bigger: 3, 2, then 1 of the stream's pixels to one of the screen's.
-**Fn+G** goes back a step, up to the whole screen. The part follows the pointer, so switch to mouse or
-air mouse (Fn+Space) to look around. A small map in the corner shows where
-the part is.
+**Fn+G** goes back a step, up to the whole screen. The part follows the
+pointer, so switch to mouse or air mouse (Fn+Space) to look around. A small
+map in the corner shows where the part is.
+
+To look around without the pointer, in any mode, **keep Fn held** after Fn+T
+or Fn+G: F, Z, X and C now move the part itself. Let go of Fn, and the keys
+do what they did before. **Fn+V**, with Fn kept held, does the same without
+zooming. If the pointer is then out of view, it comes to the middle of what
+you see. On a keyboard without this Fn, Ctrl+Alt+V starts it, for the arrows
+too, and Enter or Ctrl+Alt+V again ends it.
 
 The detail comes from the stream: at 640 x 360 there is one step, 1:1. For
 text, set **Size** to 1280 x 720 or 1920 x 1080 in Stream settings.
 
-While zoomed, moonzero sends the pointer as a place on the screen, not as a
-move. The first zoom puts it in the middle. Games that want relative moves
-need the whole screen. HDMI always shows the whole screen.
+The PC never says where its pointer is, so the first zoom puts it in the
+middle. From then on moonzero sends it as a place on the screen, not as a
+move, and the next zoom finds it, unless the PC's own mouse moved it. Games
+that want relative moves need a stream that hasn't been zoomed, or **Zoom at: Last place** in Stream
+settings, which never touches the pointer. HDMI always shows the whole screen.
 
 ### A TV, and USB keyboards, mice and gamepads
 
@@ -266,6 +276,7 @@ closes the app there, as Esc held does.
 | Sound out | Auto | Where the sound plays: Auto (with the picture), Speaker / jack, HDMI, USB-C / USB, Bluetooth |
 | Show on | Screen | The screen here, or a TV on the HDMI port. Ctrl+Alt+N switches in a stream |
 | Start in | Keyboard | Keyboard, mouse or air mouse. Fn+Space or Ctrl+Alt+M switches in a stream |
+| Zoom at | Pointer | Pointer: zooms in where the pointer is, and follows it. Last place: where you last looked, first the middle; only you move it (see Zoom), and the pointer is left alone |
 | Air mouse | Normal | How far the pointer goes as you turn: Slow, Normal, Fast. Off leaves it out of Fn+Space |
 
 ## What moonzero keeps, and sends

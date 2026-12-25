@@ -60,6 +60,9 @@ impl Page for SettingsPage {
          stream, and Auto's sound goes with the picture.\n\n\
          Start in: whether the keys start as a keyboard, a mouse or the air mouse. \
          Fn+Space or Ctrl+Alt+M switches in a stream.\n\n\
+         Zoom at: Pointer zooms in where the pointer is and follows it. Last place opens \
+         where you last looked, first the middle, and leaves the pointer alone: move the \
+         picture with Fn+V, Fn still held, and F Z X C.\n\n\
          Air mouse: how far the pointer goes as you turn the CardputerZero. Off leaves \
          it out of the switch. It needs the gyro of the standard CardputerZero; the Lite \
          has none."
@@ -90,7 +93,8 @@ impl Page for SettingsPage {
                 let i = Start::ALL.iter().position(|&m| m == s.start).unwrap_or(0);
                 s.start = Start::ALL[cycle(i, d, Start::ALL.len())];
             }
-            10 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
+            10 => s.zoom_pointer = !s.zoom_pointer,
+            11 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
             _ => return,
         }
         s.save(cx);
@@ -114,6 +118,7 @@ impl Page for SettingsPage {
                 Row::choice("Sound out", OUTS[s.out].1).icon("music"),
                 Row::choice("Show on", if s.hdmi { "HDMI" } else { "Screen" }).icon("monitor"),
                 Row::choice("Start in", s.start.text()).icon("keyboard"),
+                Row::choice("Zoom at", if s.zoom_pointer { "Pointer" } else { "Last place" }).icon("maximize"),
                 Row::choice("Air mouse", if self.gyro { AIR[s.air].1 } else { "No gyro" }).icon("mouse-pointer-2"),
             ],
         );

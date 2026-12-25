@@ -18,6 +18,9 @@ namespace {
 enum : uint16_t {
     K_ESC = 1,
     K_MINUS = 12,
+    // What the CardputerZero's Fn and Sym send: KEY_DVD and KEY_CD.
+    K_FN = 389,
+    K_SYM = 383,
     K_EQUAL = 13,
     K_BACKSPACE = 14,
     K_TAB = 15,
@@ -178,6 +181,7 @@ Shortcut shortcut_for(uint16_t code, uint8_t mods) {
     if (code == kN && !shift) return Shortcut::Hdmi;
     if (code == K_EQUAL && !shift) return Shortcut::ZoomIn;
     if (code == K_MINUS && !shift) return Shortcut::ZoomOut;
+    if (code == K_V && !shift) return Shortcut::Pan;
     return Shortcut::None;
 }
 
@@ -356,6 +360,49 @@ void Input::key_up(uint16_t code) {
     if (h.synthetic_shift) send_key(VK_LSHIFT, false, mods);
 }
 
+// While the zoomed part is being moved, in any mode: the direction keys and
+// Shift move it, Enter and Space end that, and any other key ends it and
+// goes on to the PC. True if the key stops here.
+bool Input::pan_while_fn() {
+    fn_pan_ = fn_ && Zoom::begin_pan();
+    if (fn_pan_) set_hold(true); // tilting doesn't move it too
+    return fn_pan_;
+}
+
+void Input::end_fn_pan() {
+    if (!fn_pan_) return;
+    fn_pan_ = false;
+    // A direction still held doesn't go on to move the pointer.
+    dirs_.clear();
+    fast_ = false;
+    set_hold(false);
+    Zoom::end_pan();
+}
+
+bool Input::pan_down(uint16_t code, int64_t now) {
+    switch (code) {
+    case K_F:
+    case K_UP:
+    case K_X:
+    case K_DOWN:
+    case K_Z:
+    case K_LEFT:
+    case K_C:
+    case K_RIGHT:
+    case K_LEFTSHIFT:
+    case K_RIGHTSHIFT: mouse_down(code, now); return true;
+    case K_ENTER:
+    case K_SPACE: shortcut_keys_.insert(code); break;
+    default:
+        if (modifier_of(code) || code == K_SYM) return false; // a shortcut may follow
+    }
+    end_fn_pan();
+    dirs_.clear();
+    fast_ = false;
+    Zoom::end_pan();
+    return code == K_ENTER || code == K_SPACE;
+}
+
 void Input::mouse_down(uint16_t code, int64_t now) {
     int dx = 0, dy = 0, button = 0;
     switch (code) {
@@ -427,6 +474,10 @@ void Input::set_hold(bool on) {
 }
 
 Shortcut Input::press(uint16_t code, uint32_t ch, int64_t now) {
+    if (code == K_FN) {
+        fn_ = true;
+        return Shortcut::None;
+    }
     // Mouse modes keep Shift for speed, off the PC: it still counts here.
     uint8_t mods = modifiers() | (fast_ ? MODIFIER_SHIFT : 0);
     Shortcut s = shortcut_for(code, mods);
@@ -435,6 +486,7 @@ Shortcut Input::press(uint16_t code, uint32_t ch, int64_t now) {
         return s;
     }
     shortcut_keys_.erase(code); // its release was lost
+    if (Zoom::panning() && pan_down(code, now)) return Shortcut::None;
     if (mode_ != Mode::Keyboard) mouse_down(code, now);
     else key_down(code, ch);
     return Shortcut::None;
@@ -458,12 +510,21 @@ void Input::repeat(uint16_t code, uint32_t ch) {
 }
 
 void Input::release(uint16_t code, int64_t now) {
+    if (code == K_FN) {
+        fn_ = false;
+        end_fn_pan();
+        return;
+    }
     if (shortcut_keys_.erase(code)) return;
-    if (mode_ != Mode::Keyboard) mouse_up(code, now);
+    // Directions and Shift are down in keyboard mode only from panning.
+    bool panned = dirs_.count(code) || (fast_ && modifier_of(code) == MODIFIER_SHIFT && !held_.count(code));
+    if (mode_ != Mode::Keyboard || panned) mouse_up(code, now);
     else key_up(code);
 }
 
 void Input::release_all() {
+    fn_ = false;
+    end_fn_pan();
     // Plain keys first, then the modifiers, as fingers would lift.
     for (int pass = 0; pass < 2; pass++) {
         for (auto it = held_.begin(); it != held_.end();) {
@@ -499,6 +560,11 @@ int64_t Input::next_tick() const { return dirs_.empty() ? -1 : last_tick_ + kTic
 
 void Input::tick(int64_t now) {
     if (dirs_.empty() || now < last_tick_ + kTickMs) return;
+    if (mode_ == Mode::Keyboard && !Zoom::panning()) { // it ended with the key held
+        dirs_.clear();
+        fast_ = false;
+        return;
+    }
     int dx = 0, dy = 0;
     for (const auto &d : dirs_) {
         dx += d.second.first;

@@ -26,7 +26,7 @@ and unzip it here.
 - The stream page is a raw-key page. It gives the helper the screen with
   `hold_screen(true)` and sends it every key over a socket pair
   (`--keys-fd`): `d CODE CHAR`, `r CODE CHAR`, `u CODE`, `x` (let go of
-  everything), `mode` (keyboard, mouse, air mouse), `zoom in|out`, `hdmi`, `show 0|1`
+  everything), `mode` (keyboard, mouse, air mouse), `zoom in|out`, `pan`, `hdmi`, `show 0|1`
   (the list is at the top of `src/app/stream.rs`). Esc closes the page; the SDK sends the helper
   SIGTERM, and it must exit within 3 s.
 - The air mouse (`src/gs/gyro.*`) reads the BMI270 through IIO files
@@ -36,7 +36,7 @@ and unzip it here.
   no files or threads, for `tests/gyro_test.cpp`. `moonzero-gs gyro`
   checks a device by hand.
 - Shortcuts (`Shortcut` in `input.hpp`): Ctrl+Alt+M mode, Ctrl+Alt+=
-  and - zoom, Ctrl+Alt+N HDMI, Ctrl+Alt+Shift+Q end, from the raw keys and any USB keyboard;
+  and - zoom, Ctrl+Alt+V pan, Ctrl+Alt+N HDMI, Ctrl+Alt+Shift+Q end, from the raw keys and any USB keyboard;
   their letter never reaches the PC.
 - USB and Bluetooth keyboards, mice and gamepads (`src/gs/devices.*`) are
   read by the helper from `/dev/input`, bus USB or Bluetooth only, so the
@@ -47,8 +47,10 @@ and unzip it here.
   taking an Esc as the user's. `Pad` maps evdev pads to Xbox-style
   controller events; `tests/devices_test.cpp` feeds it by hand.
 - Zoom (`src/gs/zoom.*`): the panel shows a part of the picture that
-  follows the pointer. The PC never says where its pointer is, so while
-  zoomed `Zoom` keeps it and sends absolute positions. Every relative move
+  follows the pointer. The PC never says where its pointer is, so from
+  the first zoom on `Zoom` keeps it and sends absolute positions. Panning
+  (Fn kept held after a zoom key or Fn+V; `Input::pan_while_fn`) moves the part without the pointer; with `--zoom-at last` only panning
+  does, and moves stay relative. Every relative move
   goes through `Zoom::move_pointer`. `tests/zoom_test.cpp` checks it.
 - HDMI (`src/gs/hdmi.*`) drives the DRM card whose driver is `vc4`
   (libdrm): the decoded YUV 4:2:0 frames on the primary plane, which the

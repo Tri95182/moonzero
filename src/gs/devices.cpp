@@ -563,6 +563,7 @@ void Devices::mouse_button(Dev &d, uint16_t code, int value) {
     if (value) {
         // Gh0st's shell reads the mouse too, and taps Esc for these.
         if (code != BTN_LEFT && code != BTN_RIGHT && hooks_.mouse_back) hooks_.mouse_back();
+        Zoom::end_pan(); // a click lands where it can be seen
         if (d.buttons.insert(b).second) LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, b);
     } else if (d.buttons.erase(b)) {
         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b);

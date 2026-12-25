@@ -6,6 +6,7 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/gs/input.hpp"
+#include "../src/gs/zoom.hpp"
 
 #include <Limelight.h>
 
@@ -244,6 +245,89 @@ int main() {
         check_shortcut("mouse mode: Ctrl+Alt+Shift+Q", m.press(16, 'Q', 0), mz::Shortcut::Quit);
         m.release_all();
         sent.clear();
+    }
+
+    {
+        // Moving the zoomed part, in keyboard mode.
+        mz::Zoom z(1920, 1080, 320, 170);
+        mz::Zoom::use(&z);
+        Input k(Input::Mode::Keyboard);
+        k.press(29, 0, 0);
+        k.press(56, 0, 0);
+        check_shortcut("Ctrl+Alt+V moves the part", k.press(47, 'v', 0), mz::Shortcut::Pan);
+        k.release_all();
+        z.closer();
+        z.toggle_pan();
+        sent.clear();
+        mz::Rect a, b;
+        z.view(1920, 1080, a);
+        k.press(46, 'c', 0); // C: right
+        k.repeat(46, 'c');
+        k.tick(200);
+        k.release(46, 200);
+        z.view(1920, 1080, b);
+        expect("panning: C stays off the PC", {});
+        check_shortcut("panning: C moves the view right", b.x > a.x && b.y == a.y ? mz::Shortcut::Pan : mz::Shortcut::None, mz::Shortcut::Pan);
+        k.press(28, 0, 300);
+        k.release(28, 300);
+        expect("Enter ends it, off the PC", {});
+        k.press(46, 'c', 400);
+        k.release(46, 400);
+        expect("then C types", {"down 43 m0", "up 43 m0"});
+        z.toggle_pan();
+        k.press(30, 'a', 500);
+        k.release(30, 500);
+        expect("another key ends it and types", {"down 41 m0", "up 41 m0"});
+        // Fn (389) kept held after Fn+T: its arrows move the part.
+        z.off();
+        auto pans = [] { return mz::Zoom::panning() ? mz::Shortcut::Pan : mz::Shortcut::None; };
+        k.press(389, 0, 600);
+        check_shortcut("Fn, nothing zoomed: no panning", k.pan_while_fn() ? mz::Shortcut::Pan : mz::Shortcut::None, mz::Shortcut::None);
+        k.press(103, 0, 610);
+        k.release(103, 620);
+        expect("so Fn+F is Up on the PC", {"down 26 m0", "up 26 m0"});
+        z.closer();
+        k.pan_while_fn();
+        sent.clear();
+        z.view(1920, 1080, a);
+        k.press(103, 0, 700); // Fn+F: up
+        k.tick(800);
+        z.view(1920, 1080, b);
+        check_shortcut("Fn held after a zoom: Fn+F moves the view up", b.y < a.y && b.x == a.x ? mz::Shortcut::Pan : mz::Shortcut::None, mz::Shortcut::Pan);
+        k.release(389, 810); // Fn first, F still down
+        check_shortcut("Fn up ends it", pans(), mz::Shortcut::None);
+        sent.clear();
+        k.tick(900);
+        k.release(103, 910);
+        expect("and F still held does nothing", {});
+        k.press(46, 'c', 920);
+        k.release(46, 930);
+        expect("the keys type again", {"down 43 m0", "up 43 m0"});
+        k.press(389, 0, 940);
+        k.press(103, 0, 950);
+        k.release(103, 960);
+        k.release(389, 970);
+        expect("a new Fn+F is Up again, zoomed too", {"down 26 m0", "up 26 m0"});
+        Input p(Input::Mode::Mouse);
+        p.press(389, 0, 1000);
+        p.pan_while_fn();
+        sent.clear();
+        p.press(106, 0, 1010);
+        p.release(106, 1020);
+        expect("mouse mode: Fn held moves the view only", {});
+        p.release(389, 1030);
+        p.press(389, 0, 1040);
+        p.press(28, 0, 1050);
+        p.release(28, 1060);
+        p.release(389, 1070);
+        expect("then Enter clicks again", {"press 1", "release 1"});
+        z.toggle_pan();
+        k.press(389, 0, 1100);
+        k.release(389, 1110);
+        check_shortcut("Fn alone doesn't end panning without it", pans(), mz::Shortcut::Pan);
+        z.toggle_pan();
+        check_shortcut("and it has ended", mz::Zoom::panning() ? mz::Shortcut::Pan : mz::Shortcut::None, mz::Shortcut::None);
+        mz::Zoom::use(nullptr);
     }
 
     printf(failures ? "%d failed\n" : "all passed\n", failures);

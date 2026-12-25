@@ -264,6 +264,8 @@ pub fn has_gyro() -> bool {
 pub struct StreamSettings {
     pub size: usize,
     pub fps: u32,
+    /// Zoom where the pointer is, or where the last zoom was.
+    pub zoom_pointer: bool,
     pub rate: usize,
     pub fill: bool,
     pub sound: bool,
@@ -293,6 +295,7 @@ impl Default for StreamSettings {
             hdmi: false,
             start: Start::Keyboard,
             air: 2,
+            zoom_pointer: true,
         }
     }
 }
@@ -334,6 +337,9 @@ impl StreamSettings {
         } else if s.get_bool("moonzero.mouse") == Some(true) {
             self.start = Start::Mouse; // 0.1's setting
         }
+        if let Some(v) = s.get_bool("moonzero.zoom_pointer") {
+            self.zoom_pointer = v;
+        }
         if let Some(v) = s.get_str("moonzero.air") {
             self.air = AIR.iter().position(|(w, _)| *w == v).unwrap_or(2);
         }
@@ -352,6 +358,7 @@ impl StreamSettings {
         s.set_bool("moonzero.hdmi", self.hdmi);
         s.set_bool("moonzero.hw", self.hw);
         s.set_str("moonzero.start", self.start.word());
+        s.set_bool("moonzero.zoom_pointer", self.zoom_pointer);
         s.set_str("moonzero.air", AIR[self.air].0);
     }
 
