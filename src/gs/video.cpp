@@ -39,6 +39,9 @@ constexpr uint16_t rgb(int r, int g, int b) {
 constexpr int kSlices = 4;
 constexpr int kThreads = 3;
 
+// Being behind, the most pictures in a row that are decoded but not drawn.
+constexpr int kMaxSkips = 3;
+
 } // namespace
 
 DECODER_RENDERER_CALLBACKS Video::callbacks() {
@@ -131,7 +134,10 @@ int Video::decode_unit(const uint8_t *data, size_t len) {
     if (!hw_) return decode(data, len);
     // Up to 40 ms for the picture: well over a hardware decode, and
     // inside a frame's time at 25 fps or more.
-    bool ok = hw_->decode(data, len, 40, [this](const HwFrame &f) { return show_hw(f); });
+    // Behind, only a moment: the decoder works on several at once, and a
+    // later call takes the picture.
+    int wait_ms = LiGetPendingVideoFrames() >= 2 ? 5 : 40;
+    bool ok = hw_->decode(data, len, wait_ms, [this](const HwFrame &f) { return show_hw(f); });
     if (ok && hw_->out() > 0) hw_errors_ = 0;
     // Three seconds in and not one picture: the decoder isn't working.
     bool silent = hw_->in() >= 90 && hw_->out() == 0;
@@ -157,7 +163,7 @@ bool Video::show_hw(const HwFrame &f) {
         hdmi->put(f.data, f.linesize, f.width, f.height);
         return true;
     }
-    scale(f.data, f.linesize, f.width, f.height, AV_PIX_FMT_YUV420P);
+    if (!behind()) scale(f.data, f.linesize, f.width, f.height, AV_PIX_FMT_YUV420P, true);
     return true;
 }
 
@@ -207,11 +213,26 @@ void Video::show_soft(AVFrame *f) {
         }
         return;
     }
-    scale(f->data, f->linesize, f->width, f->height, f->format);
+    if (!behind()) scale(f->data, f->linesize, f->width, f->height, f->format, false);
 }
 
-void Video::scale(const uint8_t *const data[], const int linesize[], int w, int h, int fmt) {
+// Frames wait to be decoded: this picture is better not drawn, as newer ones
+// are here. Left to grow, the queue overflows at 15, the library drops them
+// all and counts them as lost on the network ("WEAK CONNECTION"). Some are
+// still drawn, however far behind.
+bool Video::behind() {
+    if (LiGetPendingVideoFrames() < 2 || skipped_ >= kMaxSkips) {
+        skipped_ = 0;
+        return false;
+    }
+    skipped_++;
+    return true;
+}
+
+void Video::scale(const uint8_t *const data[], const int linesize[], int w, int h, int fmt, bool uncached) {
     int W = screen_.width(), H = screen_.height();
+    const uint8_t *src[4] = {data[0], data[1], data[2], nullptr};
+    int stride[4] = {linesize[0], linesize[1], linesize[2], 0};
     if (w != src_w_ || h != src_h_ || fmt != src_fmt_) {
         src_w_ = w;
         src_h_ = h;
@@ -228,15 +249,37 @@ void Video::scale(const uint8_t *const data[], const int linesize[], int w, int 
             sh_ = std::min(sh_, H);
         }
         scaled_.assign(static_cast<size_t>(sw_) * static_cast<size_t>(sh_), 0);
-        sws_ = sws_getCachedContext(sws_, src_w_, src_h_, static_cast<AVPixelFormat>(src_fmt_), sw_, sh_,
+        // Four rows or more to one of the panel's: every other one will do.
+        step_ = src_h_ >= sh_ * 4 ? 2 : 1;
+        sws_ = sws_getCachedContext(sws_, src_w_, src_h_ / step_ & ~1, static_cast<AVPixelFormat>(src_fmt_), sw_, sh_,
                                     AV_PIX_FMT_RGB565LE, SWS_BILINEAR, nullptr, nullptr, nullptr);
         std::lock_guard<std::mutex> l(mu_);
         std::fill(back_.begin(), back_.end(), 0);
     }
     if (!sws_) return;
+    if (step_ > 1) {
+        h = h / step_ & ~1;
+        for (int &s : stride) s *= step_;
+    }
+    if (uncached && (fmt == AV_PIX_FMT_YUV420P || fmt == AV_PIX_FMT_YUVJ420P)) {
+        // The decoder's memory isn't cached, and swscale reads it in small
+        // pieces: a 1080p picture took 150 ms. Copied first, in big ones, 30.
+        int pitch = (w + 63) & ~63, cp = pitch / 2;
+        size_t luma = static_cast<size_t>(pitch) * static_cast<size_t>(h);
+        rows_.resize(luma + luma / 2);
+        uint8_t *to[3] = {rows_.data(), rows_.data() + luma, rows_.data() + luma + luma / 4};
+        for (int i = 0; i < 3; i++) {
+            int pw = i ? w / 2 : w, ph = i ? h / 2 : h, p = i ? cp : pitch;
+            for (int y = 0; y < ph; y++)
+                memcpy(to[i] + static_cast<ptrdiff_t>(y) * p, src[i] + static_cast<ptrdiff_t>(y) * stride[i],
+                       static_cast<size_t>(pw));
+            src[i] = to[i];
+            stride[i] = p;
+        }
+    }
     uint8_t *dst[4] = {reinterpret_cast<uint8_t *>(scaled_.data()), nullptr, nullptr, nullptr};
     int dst_stride[4] = {sw_ * 2, 0, 0, 0};
-    sws_scale(sws_, data, linesize, 0, h, dst, dst_stride);
+    sws_scale(sws_, src, stride, 0, h, dst, dst_stride);
 
     std::lock_guard<std::mutex> l(mu_);
     // Fill crops the middle of a picture bigger than the screen; Whole
@@ -326,6 +369,7 @@ void Video::cleanup() {
     if (frame_) av_frame_free(&frame_);
     if (pkt_) av_packet_free(&pkt_);
     std::vector<uint8_t>().swap(in_);
+    std::vector<uint8_t>().swap(rows_);
     std::vector<uint16_t>().swap(scaled_);
 }
 
