@@ -239,7 +239,7 @@ int run_stream(const StreamOptions &o) {
 
     SERVER_INFORMATION srv;
     LiInitializeServerInformation(&srv);
-    srv.address = o.addr.host.c_str();
+    srv.address = o.addr.dial().c_str();
     srv.serverInfoAppVersion = si->app_version.c_str();
     srv.serverInfoGfeVersion = si->gfe_version.empty() ? nullptr : si->gfe_version.c_str();
     srv.rtspSessionUrl = rtsp.empty() ? nullptr : rtsp.c_str();

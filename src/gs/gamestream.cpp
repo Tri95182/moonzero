@@ -47,6 +47,7 @@ std::optional<ServerInfo> parse_info(const std::string &doc, std::string &err) {
     }
     ServerInfo si;
     si.hostname = xml::text(doc, "hostname").value_or("");
+    si.uniqueid = xml::text(doc, "uniqueid").value_or("");
     si.app_version = xml::text(doc, "appversion").value_or("");
     si.gfe_version = xml::text(doc, "GfeVersion").value_or("");
     si.state = xml::text(doc, "state").value_or("");
@@ -157,7 +158,7 @@ void Host::forget_pin() {
 HttpResponse Host::get(bool https, const std::string &path, const Identity *me, uint32_t timeout_ms) {
     HttpRequest r;
     r.https = https;
-    r.host = addr_.host;
+    r.host = addr_.dial();
     r.port = https ? https_port_ : addr_.port;
     r.path_and_query = path;
     r.timeout_ms = timeout_ms;
@@ -166,7 +167,9 @@ HttpResponse Host::get(bool https, const std::string &path, const Identity *me, 
         r.client_cert_pem = me ? me->cert_pem.c_str() : nullptr;
         r.client_key_pem = me ? me->key_pem.c_str() : nullptr;
     }
-    return http_request(r);
+    HttpResponse resp = http_request(r);
+    if (!resp.peer.empty()) peer_ = resp.peer;
+    return resp;
 }
 
 std::optional<ServerInfo> Host::info_http(std::string &err) {
@@ -231,7 +234,7 @@ bool Host::pair(const Identity &me, const ServerInfo &si, const std::string &pin
         if (req->unverifiedCertPem) unverified = req->unverifiedCertPem;
         HttpRequest hr;
         hr.https = req->useHttps;
-        hr.host = addr_.host;
+        hr.host = addr_.dial();
         hr.port = req->useHttps ? https_port_ : addr_.port;
         hr.path_and_query = std::string(req->path ? req->path : "/");
         if (req->query && req->query[0]) hr.path_and_query += std::string("?") + req->query;

@@ -94,6 +94,9 @@ pub struct Pcs {
     pub list: Vec<Pc>,
     /// Set by the pair page: the PC whose apps to show once it closes.
     pub open_after_pairing: Option<String>,
+    /// Set by the find page as it closes: the PC just added, for the home
+    /// page to select and open (pairing, or its apps).
+    pub open_next: Option<String>,
 }
 
 impl Pcs {

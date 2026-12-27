@@ -39,6 +39,7 @@ struct HttpResponse {
     bool tls_rejected = false; // the server's certificate isn't the pinned one, or ours was refused
     std::string body;
     std::string error;    // why it failed, for the user
+    std::string peer;     // the IP address it connected to
 };
 
 HttpResponse http_request(const HttpRequest &req);

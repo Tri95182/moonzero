@@ -236,6 +236,16 @@ HttpResponse http_request(const HttpRequest &req) {
     int fd = dial(req.host, req.port, connect_ms, resp.error);
     if (fd < 0) return resp;
     LiveFd live(fd);
+    sockaddr_storage peer{};
+    socklen_t pl = sizeof peer;
+    if (getpeername(fd, reinterpret_cast<sockaddr *>(&peer), &pl) == 0) {
+        char ip[INET6_ADDRSTRLEN] = {};
+        if (peer.ss_family == AF_INET)
+            inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in *>(&peer)->sin_addr, ip, sizeof ip);
+        else if (peer.ss_family == AF_INET6)
+            inet_ntop(AF_INET6, &reinterpret_cast<sockaddr_in6 *>(&peer)->sin6_addr, ip, sizeof ip);
+        resp.peer = ip;
+    }
     if (req.timeout_ms) set_timeouts(fd, req.timeout_ms);
 
     Conn c;

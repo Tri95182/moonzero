@@ -30,6 +30,7 @@ struct Identity {
 
 struct ServerInfo {
     std::string hostname;
+    std::string uniqueid; // the PC's own, to tell one PC on two addresses
     std::string app_version;
     std::string gfe_version;
     std::string state;
@@ -74,8 +75,12 @@ public:
     bool quit_app(const Identity &me, std::string &err);
 
     const Address &address() const { return addr_; }
+    // The IP address the last request reached, for a phone to find the
+    // PC's web page by.
+    const std::string &peer() const { return peer_; }
 
 private:
+    std::string peer_;
     HttpResponse get(bool https, const std::string &path, const Identity *me,
                      uint32_t timeout_ms = 10000);
     std::string pin_path() const;

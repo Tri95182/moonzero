@@ -12,6 +12,8 @@
 //                      [--air off|slow|normal|fast] [--hdmi 1|0] [--hw 1|0]
 //                      [--sound-out auto|builtin|hdmi|usb|bluetooth]
 //                      [--keys-fd N]
+//   moonzero-gs find [--ms N]               the GameStream PCs on this network:
+//                                          mz found ADDRESS NAME, then mz done N
 //   moonzero-gs sound                       in a terminal: the sound outputs,
 //                                          and which one each setting picks
 //   moonzero-gs gyro [--seconds N]         in a terminal: is there a gyro, and
@@ -29,9 +31,11 @@
 //
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "finder.hpp"
 #include "gamestream.hpp"
 #include "gyro.hpp"
 #include "hdmi.hpp"
+#include "mdns.hpp"
 #include "sinks.hpp"
 #include "testclip.hpp"
 #include "v4l2dec.hpp"
@@ -50,6 +54,11 @@ extern "C" {
 #include <cstring>
 #include <vector>
 #include <map>
+#include <mutex>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <set>
+#include <thread>
 #include <memory>
 #include <poll.h>
 #include <string>
@@ -68,6 +77,7 @@ int usage() {
             "          [--mode keyboard|mouse|air] [--air off|slow|normal|fast]\n"
             "          [--hdmi 1|0] [--hw 1|0] [--keys-fd N]\n"
             "          [--sound-out auto|builtin|hdmi|usb|bluetooth]\n"
+            "       moonzero-gs find [--ms N]\n"
             "       moonzero-gs sound\n"
             "       moonzero-gs gyro [--seconds 20]\n"
             "       moonzero-gs hdmi [--seconds 15] [--fit fill|whole]\n"
@@ -127,6 +137,8 @@ int cmd_pair(Host &host, const std::string &pin) {
         return 1;
     }
     say("host", one_line(si->hostname, 64));
+    // For a phone to open the PC's web page by: its address as reached.
+    if (!host.peer().empty()) say("ip", host.peer());
     auto me = Identity::load(false, err);
     if (!me) {
         say("stage", "Making this device's key");
@@ -402,6 +414,87 @@ int air_speed(const std::string &s) {
 
 } // namespace
 
+// The GameStream PCs on this device's networks: multicast DNS and a knock
+// on port 47989 of every address around, side by side, then /serverinfo
+// from each, at once. "mz found ADDRESS NAME" for each PC, once even if it
+// answers on two addresses, then "mz done N". --knock and --port replace
+// the addresses and port knocked on, for tests.
+static int cmd_find(int ms, const std::string &knock, uint16_t port) {
+    std::vector<mz::mdns::Service> announced;
+    std::thread asker([&] { announced = mz::mdns::browse("_nvstream._tcp.local", ms); });
+    std::vector<std::string> hosts;
+    if (knock.empty()) {
+        hosts = mz::local_sweep_hosts();
+    } else {
+        size_t at = 0;
+        while (at <= knock.size()) {
+            size_t comma = knock.find(',', at);
+            if (comma == std::string::npos) comma = knock.size();
+            if (comma > at) hosts.push_back(knock.substr(at, comma - at));
+            at = comma + 1;
+        }
+    }
+    std::vector<std::string> open = mz::sweep(hosts, port, ms);
+    asker.join();
+
+    // Announced PCs first: their own port, and they win a tie for a PC
+    // that answers on two addresses.
+    std::vector<std::pair<std::string, uint16_t>> candidates;
+    for (const auto &s : announced) candidates.emplace_back(s.address, s.port);
+    for (const auto &h : open)
+        if (std::find(candidates.begin(), candidates.end(), std::make_pair(h, port)) == candidates.end())
+            candidates.emplace_back(h, port);
+    std::vector<std::optional<ServerInfo>> infos(candidates.size());
+    std::vector<std::thread> askers;
+    for (size_t i = 0; i < candidates.size(); i++)
+        askers.emplace_back([&, i] {
+            Address a;
+            a.host = candidates[i].first;
+            a.port = candidates[i].second;
+            Host h(a);
+            std::string err;
+            infos[i] = h.info_http(err);
+        });
+    for (auto &t : askers) t.join();
+    std::set<std::string> ids;
+    int n = 0;
+    for (size_t i = 0; i < candidates.size(); i++) {
+        if (!infos[i]) continue;
+        if (!infos[i]->uniqueid.empty() && !ids.insert(infos[i]->uniqueid).second) continue;
+        const auto &[ip, p] = candidates[i];
+        std::string addr = ip.find(':') != std::string::npos ? "[" + ip + "]" : ip;
+        if (p != 47989) addr += ":" + std::to_string(p);
+        std::string name = one_line(infos[i]->hostname, 64);
+        say("found", addr + " " + (name.empty() ? addr : name));
+        n++;
+    }
+    say("done", std::to_string(n));
+    return 0;
+}
+
+// A name that DNS can't find may still answer multicast DNS: NAME.local,
+// or a bare NAME as NAME.local, as Windows, macOS and Avahi answer.
+static void find_by_mdns(Address &a) {
+    in6_addr any;
+    if (inet_pton(AF_INET, a.host.c_str(), &any) == 1 || inet_pton(AF_INET6, a.host.c_str(), &any) == 1) return;
+    addrinfo hints{};
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo *res = nullptr;
+    if (getaddrinfo(a.host.c_str(), nullptr, &hints, &res) == 0) {
+        freeaddrinfo(res);
+        return;
+    }
+    std::string name = a.host, low;
+    for (char c : name) low.push_back(static_cast<char>(tolower(static_cast<unsigned char>(c))));
+    bool local = low.size() > 6 && low.compare(low.size() - 6, 6, ".local") == 0;
+    if (!local) {
+        if (name.find('.') != std::string::npos) return;
+        name += ".local";
+    }
+    std::string ip;
+    if (mz::mdns::resolve(name, ip, 1500)) a.connect = ip;
+}
+
 // The sound server's outputs, and what each Sound out setting picks, on
 // the panel and on HDMI.
 static int cmd_sound() {
@@ -449,6 +542,10 @@ int main(int argc, char **argv) {
     if (cmd == "hdmi")
         return cmd_hdmi(opt.count("seconds") ? std::max(1, atoi(opt["seconds"].c_str())) : 15, opt["fit"] != "whole");
     if (cmd == "sound") return cmd_sound();
+    if (cmd == "find")
+        return cmd_find(opt.count("ms") ? std::clamp(atoi(opt["ms"].c_str()), 300, 10000) : 1500, opt["knock"],
+                        opt.count("port") ? static_cast<uint16_t>(std::clamp(atoi(opt["port"].c_str()), 1, 65535))
+                                          : static_cast<uint16_t>(47989));
     if (cmd == "decode-test")
         return cmd_decode_test(opt["hdmi"] == "1", opt.count("loops") ? std::clamp(atoi(opt["loops"].c_str()), 1, 100) : 5);
     auto addr = parse_address(opt["host"]);
@@ -456,6 +553,7 @@ int main(int argc, char **argv) {
         say("error", "That isn't an address: use the PC's IP address or name");
         return 2;
     }
+    find_by_mdns(*addr);
     Host host(*addr);
 
     if (cmd == "info") return cmd_info(host);

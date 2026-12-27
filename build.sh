@@ -61,9 +61,11 @@ dep_cflags=$($PKG_CONFIG --cflags $deps)
 dep_libs=$($PKG_CONFIG --libs $deps)
 
 # Compiles $2 to $1 with the rest as flags, unless the object is newer
-# (rm -rf build after changing a header). Up to $JOBS at once; flush
+# than it and than $newer_than (the helper's newest header, so a changed
+# header rebuilds every file that may use it). Up to $JOBS at once; flush
 # waits for them and stops the build if one failed.
 pids=""
+newer_than=""
 flush() {
     failed=0
     for p in $pids; do
@@ -79,7 +81,7 @@ compile() {
     o=$1
     src=$2
     shift 2
-    if [ "$o" -nt "$src" ]; then return 0; fi
+    if [ "$o" -nt "$src" ] && { [ -z "$newer_than" ] || [ "$o" -nt "$newer_than" ]; }; then return 0; fi
     echo "  CC $src"
     "$@" -c "$src" -o "$o" &
     pids="$pids $!"
@@ -109,6 +111,7 @@ ar rcs "$out/libmoonlight.a" $ml_objs
 # --- moonzero-gs, the helper ---------------------------------------------
 cxxflags="$OPT -std=c++17 -Wall -Wextra -Wno-missing-field-initializers"
 gs_objs=""
+newer_than=$(ls -t src/gs/*.hpp | head -1)
 for src in src/gs/*.cpp; do
     name=$(basename "$src" .cpp)
     compile "$obj/gs/$name.o" "$src" $CXX $cxxflags -I"$ML/src" $dep_cflags

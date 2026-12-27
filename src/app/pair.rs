@@ -27,6 +27,8 @@ pub struct Pair {
     stage: String,
     error: String,
     paired: bool,
+    /// The PC's IP address as the helper reached it, for the QR code.
+    ip: String,
     job: Option<Job>,
 }
 
@@ -42,8 +44,15 @@ impl Pair {
             stage: String::new(),
             error: String::new(),
             paired: false,
+            ip: String::new(),
             job: None,
         }
+    }
+
+    /// Sunshine's PIN page on the PC, for a phone: its web port is one past
+    /// the GameStream port.
+    fn pin_page(&self) -> String {
+        pin_page(&self.ip, &self.address)
     }
 
     fn run(&mut self, cx: &mut Cx) {
@@ -81,6 +90,18 @@ impl Pair {
     }
 }
 
+/// `https://IP:PORT/pin`, PORT the web port: one past the port in
+/// `address` ("pc:48010"), else 47990.
+fn pin_page(ip: &str, address: &str) -> String {
+    let port = address
+        .rsplit_once(':')
+        .filter(|(h, _)| !h.contains(':') || h.ends_with(']'))
+        .and_then(|(_, p)| p.parse::<u16>().ok())
+        .unwrap_or(47989);
+    let host = if ip.contains(':') { format!("[{ip}]") } else { ip.to_string() };
+    format!("https://{host}:{}/pin", port.saturating_add(1))
+}
+
 /// Four random digits, from the kernel's random source.
 fn new_pin() -> String {
     let mut b = [0u8; 8];
@@ -111,8 +132,10 @@ impl Page for Pair {
 
     fn about(&self) -> &str {
         "Pairing lets this device stream from the PC.\n\n\
-         On the PC, open Sunshine's web page (https://localhost:47990), choose PIN, \
-         and type the PIN shown here with any name for this device. Apollo has the same \
+         Open Sunshine's web page and choose PIN: on the PC at https://localhost:47990, \
+         or on a phone on the same network by scanning the QR code. Sign in if it asks \
+         (the browser may warn about the PC's own certificate: that's expected), then \
+         type the PIN shown here with any name for this device. Apollo has the same \
          page.\n\nEsc stops pairing."
     }
 
@@ -155,6 +178,7 @@ impl Page for Pair {
             "stage" => self.stage = args.to_string(),
             "pairing" => self.phase = Phase::Waiting,
             "paired" => self.paired = true,
+            "ip" => self.ip = args.to_string(),
             "error" => self.error = args.to_string(),
             "host" if !args.is_empty() => {
                 self.label = args.to_string();
@@ -175,6 +199,23 @@ impl Page for Pair {
             Phase::Starting => {
                 let note = if self.stage.is_empty() { "Asking the PC" } else { &self.stage };
                 ui.notice("key-round", None, "Getting ready", note, &[]);
+            }
+            Phase::Waiting if !self.ip.is_empty() => {
+                // A QR code of Sunshine's PIN page, for a phone; the PIN
+                // beside it, to type there or on the PC.
+                let spaced: Vec<String> = self.pin.chars().map(String::from).collect();
+                let url = self.pin_page();
+                let side = ui.rest().h * 4 / 5;
+                ui.columns(&[Size::Px(side), Size::Share(1)], |u, i| {
+                    if i == 0 {
+                        u.qr(&url, &[]);
+                        return;
+                    }
+                    u.text("Type this PIN in Sunshine's PIN page:");
+                    let r = u.take(44);
+                    u.region(r, |b| b.big(&spaced.join(" ")));
+                    u.note("Scan for it on a phone.");
+                });
             }
             Phase::Waiting => {
                 ui.text("Type this PIN in Sunshine's web page on the PC, under PIN:");
@@ -197,6 +238,14 @@ impl Page for Pair {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_pin_page_is_one_port_past_gamestream() {
+        assert_eq!(pin_page("192.168.1.20", "192.168.1.20"), "https://192.168.1.20:47990/pin");
+        assert_eq!(pin_page("192.168.1.20", "my-pc.local:48010"), "https://192.168.1.20:48011/pin");
+        assert_eq!(pin_page("fe80::1", "[fe80::1]"), "https://[fe80::1]:47990/pin");
+        assert_eq!(pin_page("fe80::1", "[fe80::1]:48010"), "https://[fe80::1]:48011/pin");
+    }
 
     #[test]
     fn a_pin_is_four_digits() {

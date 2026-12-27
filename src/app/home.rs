@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::apps::Apps;
+use crate::find::Find;
 use crate::pair::Pair;
 use crate::settings::SettingsPage;
 use crate::store::{self, Reach, Shared};
@@ -14,7 +15,6 @@ const ADD: u32 = 1;
 const CHECK: u32 = 2;
 const FORGET: u32 = 3;
 const SETTINGS: u32 = 4;
-const ASK_ADDRESS: u32 = 10;
 
 pub struct Home {
     st: Shared,
@@ -51,31 +51,7 @@ impl Home {
     }
 
     fn add(&self, cx: &mut Cx) {
-        let d = Dialog::text("Add a PC", "IP address or name")
-            .line("The PC runs Sunshine or Apollo, on this network.")
-            .yes("add");
-        cx.ask(ASK_ADDRESS, d);
-    }
-
-    fn added(&mut self, text: &str, cx: &mut Cx) {
-        let address = text.trim().to_string();
-        if !plausible_address(&address) {
-            cx.toast_tone(Tone::Warning, "That isn't an address");
-            return;
-        }
-        {
-            let mut st = self.st.borrow_mut();
-            if st.pcs.find(&address).is_none() {
-                st.pcs.add(&address);
-                st.pcs.save_or_warn(cx);
-            }
-            let n = st.pcs.list.len();
-            self.list.set_len(n);
-            if let Some(i) = st.pcs.list.iter().position(|p| p.address == address) {
-                self.list.select(i);
-            }
-        }
-        cx.push(Pair::new(self.st.clone(), address));
+        cx.push(Find::new(self.st.clone()));
     }
 
     fn forget(&mut self, cx: &mut Cx) {
@@ -151,14 +127,6 @@ impl Home {
     }
 }
 
-/// An address as typed: a name, an IPv4 or IPv6 address, maybe a port.
-fn plausible_address(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 253
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_' | '%'))
-}
-
 impl Page for Home {
     fn title(&self) -> &str {
         "moonzero"
@@ -171,9 +139,11 @@ impl Page for Home {
     fn about(&self) -> &str {
         "Plays games and the desktop from your PC on this screen, with Moonlight's \
          GameStream protocol. The PC needs Sunshine or Apollo.\n\n\
-         Add the PC by its IP address, then pair: moonzero shows a PIN that you type \
-         into Sunshine's web page on the PC.\n\n\
-         moonzero talks only to the PCs you add, on your network. It keeps their \
+         Add the PC: moonzero looks for it on this network, or you type its address. \
+         Then pair: moonzero shows a PIN that you type into Sunshine's web page, on \
+         the PC or on your phone with the QR code.\n\n\
+         moonzero talks only to the PCs you add, on your network, and to those that \
+         answer when you look for PCs. It keeps their \
          addresses and its pairing keys in ~/.config/moonzero, readable only by you. \
          Nothing else leaves this device.\n\n\
          moonzero is free software under the GPL, version 3 or later. It is built on \
@@ -210,11 +180,19 @@ impl Page for Home {
     }
 
     fn uncovered(&mut self, cx: &mut Cx) {
-        let next = {
+        let (next, added) = {
             let mut st = self.st.borrow_mut();
             self.list.set_len(st.pcs.list.len());
-            st.pcs.open_after_pairing.take()
+            (st.pcs.open_after_pairing.take(), st.pcs.open_next.take())
         };
+        if let Some(address) = added {
+            let i = self.st.borrow().pcs.list.iter().position(|p| p.address == address);
+            if let Some(i) = i {
+                self.list.select(i);
+                self.open(address, cx);
+                return;
+            }
+        }
         if let Some(address) = next
             && self.st.borrow().pcs.find(&address).is_some()
         {
@@ -235,12 +213,6 @@ impl Page for Home {
             FORGET => self.forget(cx),
             SETTINGS => cx.push(SettingsPage::new(self.st.clone())),
             _ => {}
-        }
-    }
-
-    fn answer(&mut self, id: u32, answer: Answer, cx: &mut Cx) {
-        if let (ASK_ADDRESS, Answer::Yes(text)) = (id, answer) {
-            self.added(&text, cx);
         }
     }
 
@@ -270,8 +242,8 @@ impl Page for Home {
                 "monitor",
                 None,
                 "No PCs yet",
-                "Add the PC you play on.\nIt needs Sunshine or Apollo.",
-                &[("5", "add a PC")],
+                "Add the PC you play on: moonzero finds it\non this network. It needs Sunshine or Apollo.",
+                &[("5", "find PCs")],
             );
             return;
         }

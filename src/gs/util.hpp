@@ -39,8 +39,11 @@ std::string one_line(std::string_view s, size_t max = 200);
 
 // "host", "host:port" or "[v6]:port" split into host and port.
 struct Address {
-    std::string host;
+    std::string host;      // as the user typed it: pins are kept by it
     uint16_t port = 47989;
+    std::string connect;   // where to connect, if not `host`: a NAME.local
+                           // that only multicast DNS could find
+    const std::string &dial() const { return connect.empty() ? host : connect; }
 };
 std::optional<Address> parse_address(std::string_view s);
 

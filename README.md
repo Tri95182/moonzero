@@ -9,7 +9,7 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.6.0, GPL-3.0-or-later, by Tri Nguyen.
+0.7.0, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
 > CardputerZero, with the keyboard, on the panel and on HDMI. Hardware
@@ -17,7 +17,8 @@ helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
 > how it starts and isn't tried there yet. New in 0.5.0: 1600 x 900, and
 > the stream's size and frame rate on the panel while on HDMI. New in
 > 0.6.0, not yet tried on the device: Sound out (speaker, HDMI, USB,
-> Bluetooth). USB devices (0.3.0) and the air
+> Bluetooth). New in 0.7.0: finding PCs on the network, PC names, and a
+> QR code for pairing from a phone. USB devices (0.3.0) and the air
 > mouse (0.2.0) are tested only on a PC.
 
 ## What you need
@@ -50,7 +51,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.6.0_arm64.deb
+sudo apt install ./moonzero_0.7.0_arm64.deb
 ```
 
 ## Build
@@ -77,7 +78,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.6.0_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.7.0_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -96,11 +97,24 @@ build` after changing a C++ header.
 
 ## Use
 
-1. Press **5** to add your PC by its IP address (or `address:port` if
-   Sunshine uses another port).
-2. moonzero shows a 4-digit PIN. On the PC, open Sunshine's web page
-   (`https://localhost:47990`), choose **PIN**, and type it there.
+1. Press **5**: moonzero looks for PCs running Sunshine or Apollo on
+   this network and lists them as it finds them. Pick yours. Not there?
+   **6** (Type) takes its address, with this network's first numbers
+   already typed: its IP address, `address:port` if Sunshine uses another
+   port, or its name, like `DESKTOP-ABC123` or `my-pc.local`.
+2. moonzero shows a 4-digit PIN and a QR code. Scan the code with a
+   phone on the same network: it opens Sunshine's PIN page on the PC
+   (sign in, and pass the browser's warning about the PC's own
+   certificate). Or on the PC, open `https://localhost:47990` and choose
+   **PIN**. Type the PIN there.
 3. Pick an app (Desktop, Steam Big Picture, ...). Enter streams it.
+
+**Finding PCs.** moonzero asks for them by multicast DNS
+(`_nvstream._tcp`), as Moonlight does, and knocks on GameStream's port,
+47989, at each address of this network (the /24 around the
+CardputerZero's own), for PCs whose announcements don't get through.
+Each one that answers is asked for its name before it's listed. To try
+it from a terminal: `/usr/share/APPLaunch/bin/moonzero-gs find`.
 
 On the PC list: **5** adds a PC, **6** checks them again, **7** held
 forgets one, **8** is the menu, with Stream settings. On a PC's apps:
@@ -253,8 +267,10 @@ closes the app there, as Esc held does.
 
 ## What moonzero keeps, and sends
 
-- It talks only to the PCs you add, on ports Sunshine listens on. No
-  analytics, no other servers.
+- It talks only to the PCs you add, on ports Sunshine listens on, and,
+  when you add a PC, asks this network for GameStream PCs (multicast DNS,
+  and a knock on port 47989 at each address around). No analytics, no
+  other servers.
 - `~/.config/moonzero/hosts`: the PCs you added.
 - `~/.config/moonzero/client/`: this device's pairing certificate and key.
 - `~/.config/moonzero/pins/`: each PC's certificate, learnt while pairing.
@@ -262,10 +278,10 @@ closes the app there, as Esc held does.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.6.0
+## Limits of 0.7.0
 
-- No finding PCs on the network by themselves (add them by address), no
-  HEVC, AV1 or HDR.
+- No HEVC, AV1 or HDR. Finding PCs looks on IPv4 networks only (a PC's
+  IPv6 address can still be typed).
 - On HDMI the stream keeps the size it started with.
 - Sound out can't play on the speaker while headphones are in the jack:
   the sound driver switches between them by the jack alone.
@@ -312,6 +328,7 @@ tests/run-input-test.sh                           # keys to the PC
 tests/run-gyro-test.sh                            # the air mouse, on a pretend gyro
 tests/run-devices-test.sh                         # USB keyboards, mice, gamepads, the TV's layout
 tests/run-sound-test.sh                           # which output the sound plays on
+tests/run-find-test.sh                            # finding the mock PC, by knock and by multicast DNS
 TARGET=host ./build.sh                            # the app too, for this PC
 build/moonzero --sim frames < keys.txt            # each frame as a PNG
 ```

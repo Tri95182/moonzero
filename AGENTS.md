@@ -17,8 +17,10 @@ and unzip it here.
 ## The app
 
 - `src/app/`: `moonzero`, in Rust, on `gh0st-app` (a git dependency, branch
-  `sdk-v1`). One loop, no threads. Pages: home (PCs), pair, apps, stream,
-  settings. Built as a static musl binary.
+  `sdk-v1`). One loop, no threads. Pages: home (PCs), find (adding a PC),
+  pair, apps, stream, settings. Built as a static musl binary. A page
+  can't open another as it closes (the SDK drops requests after `back`):
+  find sets `Pcs::open_next` and closes, and home opens it when uncovered.
 - `src/gs/`: `moonzero-gs`, the C++ helper the app runs as SDK jobs. It owns
   the network and the stream, and may use threads (Moonlight's own). It
   answers on stdout in lines that start with `mz `; other lines are logs.
@@ -90,6 +92,18 @@ and unzip it here.
   SOUND`. `tests/run-sound-test.sh` checks the choices by hand and, with
   PulseAudio installed, plays through a private server's null sinks;
   `moonzero-gs sound` lists a device's.
+- Adding a PC: `moonzero-gs find` (`src/gs/finder.*`, `mdns.*`) asks
+  multicast DNS for `_nvstream._tcp.local` (one-shot queries from our own
+  port, so nothing binds 5353) and, side by side, knocks on port 47989
+  at every address of the /24 around each of this device's IPv4
+  addresses; each candidate's `/serverinfo` confirms it, and one PC on
+  two addresses is reported once (its `uniqueid`). A typed name DNS can't
+  find is looked up as `NAME.local` by multicast DNS
+  (`Address::connect`; pins stay keyed by the name as typed). The pair
+  page shows a QR code of `https://IP:PORT+1/pin`, IP being where the
+  helper reached the PC (`mz ip`). `tests/run-find-test.sh` checks
+  packets by hand, then finds `tests/mock_host.py` by knock and through
+  `tests/fake_mdns.py`.
 - moonlight-common-c is fetched at a pinned commit by `build.sh`.
 
 ## Rules for this app
@@ -124,12 +138,12 @@ On a PC: `ONLY=gs ./build.sh`, `TARGET=host ./build.sh`,
 `tests/mock_host.py`, `tests/run-decode-test.sh`,
 `tests/run-input-test.sh`, `tests/run-gyro-test.sh`,
 `tests/run-devices-test.sh`, `tests/run-sound-test.sh`,
-`tests/run-mock-test.sh` (see README.md,
+`tests/run-find-test.sh`, `tests/run-mock-test.sh` (see README.md,
 Testing on a PC).
 
 GitHub builds every push with `.github/workflows/build.yml`: the same
 Docker build on a native arm64 runner, with `RUN_TESTS=1` (cargo test, the
-key, air mouse, devices, sound and mock-host tests, and a checker error fails the run). Builds of
+key, air mouse, devices, sound, find and mock-host tests, and a checker error fails the run). Builds of
 `main` replace the `latest` release's `moonzero_arm64.deb` and its
 `.sha256`, which `tools/install.sh` installs on the device. Keep that
 asset name: devices already use the install line.
