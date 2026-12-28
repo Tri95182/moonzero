@@ -173,7 +173,7 @@ int speed(int64_t held_ms, bool fast) {
 } // namespace
 
 Shortcut shortcut_for(uint16_t code, uint8_t mods) {
-    constexpr uint16_t kQ = 16, kN = 49, kM = 50;
+    constexpr uint16_t kQ = 16, kE = 18, kS = 31, kN = 49, kM = 50;
     if ((mods & (MODIFIER_CTRL | MODIFIER_ALT)) != (MODIFIER_CTRL | MODIFIER_ALT)) return Shortcut::None;
     bool shift = mods & MODIFIER_SHIFT;
     if (code == kQ && shift) return Shortcut::Quit;
@@ -182,6 +182,8 @@ Shortcut shortcut_for(uint16_t code, uint8_t mods) {
     if (code == K_EQUAL && !shift) return Shortcut::ZoomIn;
     if (code == K_MINUS && !shift) return Shortcut::ZoomOut;
     if (code == K_V && !shift) return Shortcut::Pan;
+    if (code == kS && !shift) return Shortcut::Screen;
+    if (code == kE && !shift) return Shortcut::Edges;
     return Shortcut::None;
 }
 

@@ -14,6 +14,8 @@ namespace {
 
 constexpr int kMaxScale = 3;
 constexpr int64_t kMapMs = 1500;
+// Past an edge by one part in this many of the width: not by accident.
+constexpr int kPush = 10;
 
 std::mutex g_mu;
 Zoom *g_zoom = nullptr;
@@ -66,7 +68,55 @@ void Zoom::set(int scale) {
 void Zoom::off() {
     std::lock_guard<std::mutex> l(mu_);
     scale_ = 0;
-    pan_ = placed_ = false;
+    pan_ = false;
+    placed_ = edges_;
+}
+
+void Zoom::set_edges(bool on) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (edges_ == on) return;
+    edges_ = on;
+    push_ = cross_ = 0;
+    if (!on) {
+        placed_ = scale_ && at_pointer_;
+    } else if (!placed_) {
+        placed_ = true;
+        px_ = sw_ / 2;
+        py_ = sh_ / 2;
+        send();
+    }
+}
+
+bool Zoom::edges() const {
+    std::lock_guard<std::mutex> l(mu_);
+    return edges_;
+}
+
+int Zoom::take_cross() {
+    std::lock_guard<std::mutex> l(mu_);
+    int c = cross_;
+    cross_ = 0;
+    return c;
+}
+
+void Zoom::leave(int dir) {
+    std::lock_guard<std::mutex> l(mu_);
+    away_ = true;
+    push_ = cross_ = 0;
+    if (dir) {
+        px_ = dir > 0 ? 0 : sw_ - 1;
+    } else {
+        px_ = sw_ / 2;
+        py_ = sh_ / 2;
+    }
+    if (scale_ && at_pointer_) follow();
+}
+
+void Zoom::arrive() {
+    std::lock_guard<std::mutex> l(mu_);
+    if (!away_) return;
+    away_ = false;
+    send();
 }
 
 bool Zoom::toggle_pan() {
@@ -118,6 +168,7 @@ void Zoom::clamp_view() {
 }
 
 void Zoom::send() const {
+    if (away_) return;
     LiSendMousePositionEvent(static_cast<short>(px_), static_cast<short>(py_), static_cast<short>(sw_),
                              static_cast<short>(sh_));
 }
@@ -158,12 +209,24 @@ void Zoom::move_pointer(int dx, int dy) {
             // As far on the panel at every step; on the whole picture half
             // that at most, or small things would be hard to hit.
             int s = z.scale_ ? z.scale_ : std::clamp(z.sw_ / z.pw_ / 2, 1, kMaxScale);
-            z.px_ = std::clamp(z.px_ + dx * s, 0, z.sw_ - 1);
+            int x = z.px_ + dx * s;
+            z.px_ = std::clamp(x, 0, z.sw_ - 1);
             z.py_ = std::clamp(z.py_ + dy * s, 0, z.sh_ - 1);
-            if (z.scale_) z.follow();
+            if (z.scale_ && z.at_pointer_) z.follow();
             z.send();
+            if (!z.edges_ || z.away_ || !dx) return;
+            int over = x - z.px_;
+            // Off the edge, or turned back from it: start again.
+            if (!over) z.push_ = 0;
+            else if ((over > 0) != (z.push_ > 0)) z.push_ = over;
+            else z.push_ += over;
+            if (z.push_ > -z.sw_ / kPush && z.push_ < z.sw_ / kPush) return;
+            z.cross_ = z.push_ > 0 ? 1 : -1;
+            z.push_ = 0;
+            if (z.on_cross_) z.on_cross_();
             return;
         }
+        if (z.away_) return;
     }
     LiSendMouseMoveEvent(static_cast<short>(dx), static_cast<short>(dy));
 }

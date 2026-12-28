@@ -8,5 +8,5 @@ cd "$(dirname "$0")/.."
 out=${OUT:-${TMPDIR:-/tmp}/moonzero-test}
 mkdir -p "$out"
 ${CXX:-c++} -std=c++17 -Wall -Wextra -O1 -fsanitize=address,undefined -Ithird_party/moonlight-common-c/src \
-    tests/zoom_test.cpp src/gs/zoom.cpp src/gs/util.cpp -lcrypto -lpthread -o "$out/zoom_test"
+    tests/zoom_test.cpp src/gs/zoom.cpp src/gs/screens.cpp src/gs/util.cpp -lcrypto -lpthread -o "$out/zoom_test"
 "$out/zoom_test"

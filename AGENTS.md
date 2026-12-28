@@ -57,6 +57,14 @@ and unzip it here.
   moves stay relative. Every relative move goes through
   `Zoom::move_pointer`. While panning, `Devices` passes a USB keyboard's
   keys to `Input::pan_press` first. `tests/zoom_test.cpp` checks it.
+- The PC's screens (`src/gs/screens.*`): Sunshine changes screen on
+  Ctrl+Alt+Shift+F1 to F12, clamped to its last, and never says how many
+  there are or which shows; count and order are settings. After a change
+  `run_stream` waits for the next key frame (Sunshine sets the new
+  screen's pointer area before it), 2.5 s at most, and only then places
+  the pointer: sooner, it would land on the old screen. Following the
+  mouse is `Zoom::set_edges`: absolute positions, and a push past the
+  side. `tests/zoom_test.cpp` checks both against a model of Sunshine.
 - HDMI (`src/gs/hdmi.*`) drives the DRM card whose driver is `vc4`
   (libdrm): the decoded YUV 4:2:0 frames on the primary plane, which the
   display hardware scales, handed over by a thread of its own: software

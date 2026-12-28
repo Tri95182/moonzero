@@ -127,6 +127,7 @@ int Video::submit(PDECODE_UNIT du) {
         off += static_cast<size_t>(e->length);
     }
     memset(in_.data() + off, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    if (du->frameType == FRAME_TYPE_IDR) key_frames_++;
     return decode_unit(in_.data(), off);
 }
 

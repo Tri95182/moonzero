@@ -239,6 +239,9 @@ impl Start {
     }
 }
 
+/// The most screens to go round.
+pub const MAX_SCREENS: usize = 4;
+
 /// The air mouse's speeds: the helper's word, and what the user sees.
 pub const AIR: [(&str, &str); 4] = [("off", "Off"), ("slow", "Slow"), ("normal", "Normal"), ("fast", "Fast")];
 
@@ -269,6 +272,9 @@ pub struct StreamSettings {
     pub fps: u32,
     /// Zoom where the pointer is, or where the last zoom was.
     pub zoom_pointer: bool,
+    /// How many screens the PC has, and whether its first is the rightmost.
+    pub screens: usize,
+    pub first_right: bool,
     pub rate: usize,
     pub fill: bool,
     pub sound: bool,
@@ -299,6 +305,8 @@ impl Default for StreamSettings {
             start: Start::Keyboard,
             air: 2,
             zoom_pointer: true,
+            screens: 2,
+            first_right: false,
         }
     }
 }
@@ -343,6 +351,12 @@ impl StreamSettings {
         if let Some(v) = s.get_bool("moonzero.zoom_pointer") {
             self.zoom_pointer = v;
         }
+        if let Some(v) = s.get_str("moonzero.screens") {
+            self.screens = v.parse().unwrap_or(2).clamp(1, MAX_SCREENS);
+        }
+        if let Some(v) = s.get_bool("moonzero.first_screen_right") {
+            self.first_right = v;
+        }
         if let Some(v) = s.get_str("moonzero.air") {
             self.air = AIR.iter().position(|(w, _)| *w == v).unwrap_or(2);
         }
@@ -362,6 +376,8 @@ impl StreamSettings {
         s.set_bool("moonzero.hw", self.hw);
         s.set_str("moonzero.start", self.start.word());
         s.set_bool("moonzero.zoom_pointer", self.zoom_pointer);
+        s.set_str("moonzero.screens", &self.screens.to_string());
+        s.set_bool("moonzero.first_screen_right", self.first_right);
         s.set_str("moonzero.air", AIR[self.air].0);
     }
 

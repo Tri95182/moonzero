@@ -255,6 +255,8 @@ int main() {
         k.press(29, 0, 0);
         k.press(56, 0, 0);
         check_shortcut("Ctrl+Alt+V moves the part", k.press(47, 'v', 0), mz::Shortcut::Pan);
+        check_shortcut("Ctrl+Alt+S is the next screen", k.press(31, 's', 0), mz::Shortcut::Screen);
+        check_shortcut("Ctrl+Alt+E follows the mouse", k.press(18, 'e', 0), mz::Shortcut::Edges);
         k.release_all();
         z.closer();
         z.toggle_pan();

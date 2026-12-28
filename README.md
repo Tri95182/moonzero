@@ -9,7 +9,7 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.9.0, GPL-3.0-or-later, by Tri Nguyen.
+0.10.0, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
 > CardputerZero, with the keyboard, on the panel and on HDMI. Hardware
@@ -19,7 +19,8 @@ helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
 > 0.6.0, not yet tried on the device: Sound out (speaker, HDMI, USB,
 > Bluetooth). New in 0.7.0: finding PCs on the network, PC names, and a
 > QR code for pairing from a phone. New in 0.9.0, by jose1711: zoom and
-> pan, 10 to 20 fps, and 1080p drawn in time on the panel. USB devices (0.3.0) and the air
+> pan, 10 to 20 fps, and 1080p drawn in time on the panel. New in 0.10.0, not yet tried with a PC:
+> changing between the PC's screens. USB devices (0.3.0) and the air
 > mouse (0.2.0) are tested only on a PC.
 
 ## What you need
@@ -52,7 +53,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.9.0_arm64.deb
+sudo apt install ./moonzero_0.10.0_arm64.deb
 ```
 
 ## Build
@@ -79,7 +80,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.9.0_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.10.0_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -133,6 +134,8 @@ key held down stays held, as for walking in a game:
 | Fn kept held after Fn+T, Fn+G or Fn+V, with F Z X C | While zoomed: moves the picture, not the pointer, until Fn is let go. Without an Fn key: Ctrl+Alt+V |
 | Ctrl+Alt+N | Moves the picture to a TV on the HDMI port, and back |
 | Ctrl+Alt+Shift+Q | Ends the stream, from any keyboard |
+| Fn+S, or Ctrl+Alt+S | The PC's next screen (see The PC's screens below) |
+| Fn+E, or Ctrl+Alt+E | Follow the mouse to the next screen, or stop that |
 | Fn+H | Help; any key afterwards goes back to the stream |
 | **Keyboard mode** | Every key goes to the PC, held as long as you hold it |
 | Fn+Esc | Esc on the PC |
@@ -191,6 +194,23 @@ move, and the next zoom finds it, unless the PC's own mouse moved it. Games
 that want relative moves need a stream that hasn't been zoomed, or **Zoom
 at: Last place** in Stream settings, which never touches the pointer. HDMI
 always shows the whole screen.
+
+### The PC's screens
+
+With more than one screen on the PC, **Fn+S** shows the next one and puts
+the pointer in its middle. **Fn+E** makes the stream follow the mouse: push
+the pointer on past the left or right edge, and the next screen comes, with
+the pointer at its near side. A change takes a moment. Fn+E again stops it.
+
+It needs Sunshine on the PC, which has the shortcut moonzero presses
+(Ctrl+Alt+Shift+F1 to F12). Sunshine doesn't say how many screens there are
+or how they stand, so set **PC screens** in Stream settings, and **Screen 1
+is: Rightmost** if they come the wrong way round. Screens side by side work,
+one above the other only with Fn+S. If Sunshine is set to start on another
+screen than its first, the first Fn+S may seem to do nothing.
+
+While it follows, the pointer is sent as a place, not as a move, so switch
+it off for games that turn the view with the mouse.
 
 ### A TV, and USB keyboards, mice and gamepads
 
@@ -294,6 +314,8 @@ closes the app there, as Esc held does.
 | Start in | Keyboard | Keyboard, mouse or air mouse. Fn+Space or Ctrl+Alt+M switches in a stream |
 | Zoom at | Pointer | Pointer: zooms in where the pointer is, and follows it. Last place: where you last looked, first the middle; only you move it (see Zoom), and the pointer is left alone |
 | Air mouse | Normal | How far the pointer goes as you turn: Slow, Normal, Fast. Off leaves it out of Fn+Space |
+| PC screens | 2 | How many screens the PC has, for Fn+S and Fn+E |
+| Screen 1 is | Leftmost | Where the first of them stands, for Fn+E |
 
 ## What moonzero keeps, and sends
 
@@ -308,7 +330,7 @@ closes the app there, as Esc held does.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.9.0
+## Limits of 0.10.0
 
 - No HEVC, AV1 or HDR. Finding PCs looks on IPv4 networks only (a PC's
   IPv6 address can still be typed).

@@ -9,6 +9,7 @@
 #include "hdmi.hpp"
 #include "hdminote.hpp"
 #include "http.hpp"
+#include "screens.hpp"
 #include "zoom.hpp"
 
 #include <Limelight.h>
@@ -121,7 +122,8 @@ std::string end_reason(int code) {
 
 // Reads the app's lines: "d CODE CHAR", "r CODE CHAR", "u CODE", "x",
 // "mode" (keyboard, mouse, air mouse), "zoom in" and "zoom out" (a
-// step), "pan" (move the part in view), "hdmi" (the panel or the TV),
+// step), "pan" (move the part in view), "screen" (the PC's next one),
+// "edges" (the stream follows the mouse there, or not), "hdmi" (the panel or the TV),
 // "show 0|1" (src/app/stream.rs has the list).
 class Commands {
 public:
@@ -319,6 +321,18 @@ int run_stream(const StreamOptions &o) {
         audio::set_on_hdmi(on); // Auto's sound follows the picture
         say("hdmi", on ? "1" : "0");
     };
+    // The PC's screens. A change is through with the next key frame, which
+    // starts the new screen's picture; without one, after a while.
+    Screens screens(o.screens, o.first_screen_right);
+    int64_t switch_until = 0;
+    int switch_keys = 0;
+    auto switching = [&](int dir) {
+        zoom.leave(dir);
+        switch_keys = video.key_frames();
+        switch_until = now_ms() + 2500;
+        show_label(screens.label(), 1500);
+    };
+    zoom.set_on_cross([] { wake(); });
     bool quit = false;
     auto shortcut = [&](Shortcut s) {
         switch (s) {
@@ -348,6 +362,20 @@ int run_stream(const StreamOptions &o) {
             }
             input.release_all();
             if (!zoom.toggle_pan()) show_label("ZOOM IN FIRST", 1500);
+            break;
+        case Shortcut::Screen:
+            Zoom::end_pan();
+            if (switch_until) break; // one at a time
+            if (screens.next()) switching(0);
+            else show_label("ONLY ONE SCREEN", 1500);
+            break;
+        case Shortcut::Edges:
+            if (screens.count() < 2) {
+                show_label("ONLY ONE SCREEN", 1500);
+                break;
+            }
+            zoom.set_edges(!zoom.edges());
+            show_label(zoom.edges() ? "FOLLOW MOUSE ON" : "FOLLOW MOUSE OFF", 1500);
             break;
         case Shortcut::Quit: quit = true; break;
         case Shortcut::None: break;
@@ -406,6 +434,7 @@ int run_stream(const StreamOptions &o) {
         int64_t wake_at = label_until > 0 ? label_until : -1;
         for (int64_t t : {input.next_tick(), devices.next_wake(), stats_at})
             if (t >= 0 && (wake_at < 0 || t < wake_at)) wake_at = t;
+        if (switch_until) wake_at = wake_at < 0 ? now_ms() + 30 : std::min(wake_at, now_ms() + 30);
         int timeout = wake_at < 0 ? -1 : static_cast<int>(std::max<int64_t>(0, wake_at - now_ms()));
         int pr = poll(p.data(), static_cast<nfds_t>(p.size()), timeout);
         if (pr < 0 && errno != EINTR) break;
@@ -413,6 +442,12 @@ int run_stream(const StreamOptions &o) {
         devices.tick(now_ms());
         devices.apply_rumble();
         if (g_hdmi_changed.exchange(false)) video.redraw(); // the panel's note
+        if (switch_until && (video.key_frames() != switch_keys || now_ms() >= switch_until)) {
+            switch_until = 0;
+            zoom.arrive();
+        }
+        int cross = zoom.take_cross();
+        if (cross && !switch_until && screens.beside(cross)) switching(cross);
         if (now_ms() >= stats_at) {
             stats();
             stats_at = now_ms() + 1000;
@@ -455,6 +490,10 @@ int run_stream(const StreamOptions &o) {
                     shortcut(Shortcut::ZoomOut);
                 } else if (line == "pan") {
                     shortcut(Shortcut::Pan);
+                } else if (line == "screen") {
+                    shortcut(Shortcut::Screen);
+                } else if (line == "edges") {
+                    shortcut(Shortcut::Edges);
                 } else if (line == "hdmi") {
                     shortcut(Shortcut::Hdmi);
                 } else if (line == "show 1") {

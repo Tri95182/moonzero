@@ -4,7 +4,7 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use crate::store::{self, AIR, FPS, OUTS, RATES, SIZES, Shared, Start};
+use crate::store::{self, AIR, FPS, MAX_SCREENS, OUTS, RATES, SIZES, Shared, Start};
 use gh0st_app::prelude::*;
 use gh0st_app::cycle;
 
@@ -65,7 +65,10 @@ impl Page for SettingsPage {
          picture with Fn+V, Fn still held, and F Z X C.\n\n\
          Air mouse: how far the pointer goes as you turn the CardputerZero. Off leaves \
          it out of the switch. It needs the gyro of the standard CardputerZero; the Lite \
-         has none."
+         has none.\n\n\
+         PC screens: how many the PC has. Fn+S shows the next one, and Fn+E makes the \
+         stream follow the mouse past the side of one. Screen 1 is: where the first \
+         stands, for that. If they come in the wrong order, change it."
     }
 
     fn key(&mut self, key: Key, cx: &mut Cx) {
@@ -95,6 +98,8 @@ impl Page for SettingsPage {
             }
             10 => s.zoom_pointer = !s.zoom_pointer,
             11 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
+            12 => s.screens = cycle(s.screens - 1, d, MAX_SCREENS) + 1,
+            13 => s.first_right = !s.first_right,
             _ => return,
         }
         s.save(cx);
@@ -105,6 +110,7 @@ impl Page for SettingsPage {
         let s = &st.stream;
         let fps = format!("{} fps", s.fps);
         let rate = s.rate_text();
+        let screens = s.screens.to_string();
         ui.list(
             &self.list,
             &[
@@ -120,6 +126,8 @@ impl Page for SettingsPage {
                 Row::choice("Start in", s.start.text()).icon("keyboard"),
                 Row::choice("Zoom at", if s.zoom_pointer { "Pointer" } else { "Last place" }).icon("maximize"),
                 Row::choice("Air mouse", if self.gyro { AIR[s.air].1 } else { "No gyro" }).icon("mouse-pointer-2"),
+                Row::choice("PC screens", &screens).icon("monitor"),
+                Row::choice("Screen 1 is", if s.first_right { "Rightmost" } else { "Leftmost" }).icon("monitor"),
             ],
         );
     }

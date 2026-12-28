@@ -11,6 +11,7 @@
 //                      [--pc-sound 1|0] [--mode keyboard|mouse|air]
 //                      [--air off|slow|normal|fast] [--hdmi 1|0] [--hw 1|0]
 //                      [--zoom-at pointer|last]
+//                      [--screens 2] [--first-screen left|right]
 //                      [--sound-out auto|builtin|hdmi|usb|bluetooth]
 //                      [--keys-fd N]
 //   moonzero-gs find [--ms N]               the GameStream PCs on this network:
@@ -77,6 +78,7 @@ int usage() {
             "          [--fit fill|whole] [--sound 1|0] [--pc-sound 1|0]\n"
             "          [--mode keyboard|mouse|air] [--air off|slow|normal|fast]\n"
             "          [--zoom-at pointer|last]\n"
+            "          [--screens 2] [--first-screen left|right]\n"
             "          [--hdmi 1|0] [--hw 1|0] [--keys-fd N]\n"
             "          [--sound-out auto|builtin|hdmi|usb|bluetooth]\n"
             "       moonzero-gs find [--ms N]\n"
@@ -585,6 +587,8 @@ int main(int argc, char **argv) {
                                         : Input::Mode::Keyboard;
         o.air = air_speed(opt["air"]);
         o.zoom_at_pointer = opt["zoom-at"] != "last";
+        if (opt.count("screens")) o.screens = atoi(opt["screens"].c_str());
+        o.first_screen_right = opt["first-screen"] == "right";
         o.hdmi = opt["hdmi"] == "1";
         o.hw = opt["hw"] != "0";
         o.keys_fd = opt.count("keys-fd") ? atoi(opt["keys-fd"].c_str()) : -1;

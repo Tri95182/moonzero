@@ -5,17 +5,43 @@
 //
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "../src/gs/screens.hpp"
 #include "../src/gs/util.hpp"
 #include "../src/gs/zoom.hpp"
 
 #include <Limelight.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <set>
 #include <string>
 
 static std::string sent;
 
+// Sunshine's part in changing screens, as its input.cpp and
+// video_capture_groups.h have it: with Ctrl, Alt and Shift down, F1 to F13
+// pick a screen, the last one for a number past the end.
+struct Sunshine {
+    int count = 2, now = 0, to_pc = 0;
+    std::set<int> down;
+    void key(int vk, bool press) {
+        bool all = down.count(0xA2) && down.count(0xA4) && down.count(0xA0);
+        if (press && all && vk >= 0x70 && vk <= 0x7C) {
+            now = std::clamp(vk - 0x70, 0, count - 1);
+            return;
+        }
+        if (press && vk >= 0x70 && vk <= 0x7C) to_pc++;
+        if (press) down.insert(vk);
+        else down.erase(vk);
+    }
+};
+static Sunshine pc;
+
 extern "C" {
+int LiSendKeyboardEvent(short code, char action, char) {
+    pc.key(code & 0x7fff, action == KEY_ACTION_DOWN);
+    return 0;
+}
 int LiSendMouseMoveEvent(short dx, short dy) {
     sent = "move " + std::to_string(dx) + " " + std::to_string(dy);
     return 0;
@@ -151,6 +177,76 @@ int main() {
     l.closer();
     check("and goes closer around its middle", part(l, 1920, 1080), "340,370 640x340");
     check("all without the pointer", sent, "nothing");
+    Zoom::use(nullptr);
+
+    auto on = [] { return std::to_string(pc.now + 1) + (pc.down.empty() ? "" : " keys down"); };
+    mz::Screens s2(2);
+    s2.next();
+    check("next: the second screen, no key left down", on() + s2.label(), "2SCREEN 2");
+    s2.next();
+    check("next: the first again", on() + s2.label(), "1SCREEN 1");
+    check("no F key reached the PC", std::to_string(pc.to_pc), "0");
+    check("nothing left of the first", s2.beside(-1) ? "yes" : "no", "no");
+    s2.beside(1);
+    check("right of it the second", on(), "2");
+    check("nothing right of that", s2.beside(1) ? "yes" : "no", "no");
+    s2.beside(-1);
+    mz::Screens r(3, true);
+    check("first rightmost: nothing right of it", r.beside(1) ? "yes" : "no", "no");
+    r.beside(-1);
+    check("and the second on its left", on(), "2");
+    mz::Screens one(1);
+    check("one screen: no next", one.next() ? "yes" : "no", "no");
+
+    Zoom e(1920, 1080, 320, 170);
+    Zoom::use(&e);
+    int crossed = 0;
+    e.set_on_cross([&] { crossed++; });
+    Zoom::move_pointer(1, 0);
+    check("not following: a relative move", sent, "move 1 0");
+    e.set_edges(true);
+    check("following: the pointer is placed", sent, "at 960 540 of 1920 1080");
+    Zoom::move_pointer(320, 0);
+    check("to the edge", sent, "at 1919 540 of 1920 1080");
+    check("touching it is not a push", std::to_string(e.take_cross()), "0");
+    Zoom::move_pointer(50, 0);
+    Zoom::move_pointer(-1, 0);
+    Zoom::move_pointer(50, 0);
+    check("nor two small ones with a turn between", std::to_string(e.take_cross()), "0");
+    Zoom::move_pointer(50, 0);
+    check("a push on is, once", std::to_string(crossed), "1");
+    check("on the right", std::to_string(e.take_cross()), "1");
+    check("and taken once", std::to_string(e.take_cross()), "0");
+    e.leave(1);
+    sent = "nothing";
+    Zoom::move_pointer(10, 10);
+    check("between screens nothing is sent", sent, "nothing");
+    e.arrive();
+    check("then it is at the other side, moved meanwhile", sent, "at 30 570 of 1920 1080");
+    e.arrive();
+    Zoom::move_pointer(-100, 0);
+    check("back past the left edge", std::to_string(e.take_cross()), "-1");
+    e.leave(-1);
+    e.arrive();
+    check("comes in on the right", sent, "at 1919 570 of 1920 1080");
+    e.closer();
+    e.leave(1);
+    e.arrive();
+    check("zoomed, the view comes along", part(e, 1920, 1080), "0,314 960x510");
+    e.off();
+    Zoom::move_pointer(1, 0);
+    check("on HDMI it still follows", sent, "at 3 570 of 1920 1080");
+    e.set_edges(false);
+    Zoom::move_pointer(1, 0);
+    check("not following: relative again", sent, "move 1 0");
+    e.leave(0);
+    sent = "nothing";
+    Zoom::move_pointer(5, 5);
+    check("a change without following: nothing between", sent, "nothing");
+    e.arrive();
+    check("then the pointer is in the middle", sent, "at 960 540 of 1920 1080");
+    Zoom::move_pointer(5, 5);
+    check("and its moves relative", sent, "move 5 5");
     Zoom::use(nullptr);
 
     printf(failures ? "%d failed\n" : "all passed\n", failures);

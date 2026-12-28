@@ -65,6 +65,9 @@ public:
     void set_zoom(const Zoom *zoom) { zoom_ = zoom; }
 
     int frames() const { return frames_; }
+    // Whole pictures received, not changes to the last: one starts each
+    // screen the PC goes to.
+    int key_frames() const { return key_frames_; }
     // Whether the hardware decodes now, and the mean time from a frame
     // going in to its picture coming out since the last call, in ms.
     bool hardware() const { return hardware_.load(); }
@@ -74,6 +77,7 @@ public:
     void set_stats(const std::string &stream, const std::string &decoder);
 
 private:
+    std::atomic<int> key_frames_{0};
     bool open_software(int width, int height);
     int decode_unit(const uint8_t *data, size_t len);
     bool show_hw(const HwFrame &f);

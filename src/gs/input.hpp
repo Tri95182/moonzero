@@ -30,6 +30,8 @@ enum class Shortcut {
     ZoomIn,  // Ctrl+Alt+=: closer by a step
     ZoomOut, // Ctrl+Alt+-: back by a step, up to the whole screen
     Pan,     // Ctrl+Alt+V: the direction keys move the part in view, or stop that
+    Screen,  // Ctrl+Alt+S: the next of the PC's screens
+    Edges,   // Ctrl+Alt+E: the stream follows the mouse to the next screen, or not
     Quit,    // Ctrl+Alt+Shift+Q, as in Moonlight's other clients: end the stream
 };
 

@@ -15,11 +15,17 @@
 // panning moves it, a zoom opens where the last one was (first the middle),
 // and the pointer's moves stay relative.
 //
+// The pointer can also lead from one of the PC's screens to the next
+// (edges): it is then always kept here, and a push on past the left or
+// right edge says so. While the PC changes screens nothing is sent, as it
+// would land on the old one.
+//
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -44,6 +50,19 @@ public:
     bool toggle_pan();
     // "ZOOM 2:1", or "WHOLE SCREEN".
     std::string label() const;
+
+    // Whether pushing the pointer past the left or right edge leads to the
+    // next screen. on_cross is called, on the mover's thread, when it was.
+    void set_edges(bool on);
+    bool edges() const;
+    void set_on_cross(std::function<void()> f) { on_cross_ = std::move(f); }
+    // The edge pushed past since the last call: -1 left, 1 right, 0 none.
+    int take_cross();
+    // The PC is changing screens: the pointer comes in at the other side,
+    // having left by this one (-1, 1), or in the middle (0).
+    void leave(int dir);
+    // The new screen is here, and with it the pointer.
+    void arrive();
 
     // The part to show of a w by h picture, on even pixels. False: all of it.
     bool view(int w, int h, Rect &r) const;
@@ -84,6 +103,11 @@ private:
     bool pan_ = false;
     bool panned_ = false; // this panning has moved the view
     int64_t map_until_ = 0;
+    bool edges_ = false;
+    bool away_ = false; // between screens
+    int push_ = 0;      // how far past an edge, left below 0
+    int cross_ = 0;
+    std::function<void()> on_cross_;
 };
 
 } // namespace mz
