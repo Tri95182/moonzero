@@ -34,7 +34,6 @@ mod pair;
 mod settings;
 mod store;
 mod stream;
-mod wifi;
 
 fn main() {
     gh0st_app::run(home::Home::new());

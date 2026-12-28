@@ -104,10 +104,6 @@ and unzip it here.
   helper reached the PC (`mz ip`). `tests/run-find-test.sh` checks
   packets by hand, then finds `tests/mock_host.py` by knock and through
   `tests/fake_mdns.py`.
-- Wi-Fi power saving (`src/app/wifi.rs`) is Gh0st's setting: the row
-  reads it from NetworkManager's files and, after a dialog, opens Gh0st's
-  Settings (`cx.open`). Don't switch it from here: `nettools` would need
-  Kali installed, and the password at nearly every stream.
 - moonlight-common-c is fetched at a pinned commit by `build.sh`.
 
 ## Rules for this app
