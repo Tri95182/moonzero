@@ -218,8 +218,11 @@ impl Page for Stream {
     }
 
     // The whole screen, no menu: every key but Esc goes to the PC.
+    // None while connecting too: from "ready" on nothing is drawn here, so a
+    // bar the shell lays over the app would never be told to go, and would
+    // cover the top of the picture.
     fn bars(&self) -> Bars {
-        if self.phase == Phase::Streaming {
+        if matches!(self.phase, Phase::Connecting | Phase::Streaming) {
             Bars::none().no_menu()
         } else {
             Bars::top().no_menu()
@@ -430,5 +433,27 @@ impl Page for Stream {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gh0st_app::testing::Driver;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// The shell lays the top bar over the app until the app says it is gone.
+    #[test]
+    fn the_shells_bar_is_off_the_stream() {
+        let helper = store::helper_path();
+        std::fs::write(&helper, "#!/bin/sh\necho 'mz ready'\nexec sleep 5\n").unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut d = Driver::new(Stream::new(store::shared(), "pc".into(), 1, "Desktop".into()));
+        // A shell that draws the top bar over the app.
+        d.listen().shell_hello(&["5", "bar"]);
+        d.wait(100).jobs(1000).wait(500);
+        let bars: Vec<String> = d.heard().into_iter().filter(|m| m.starts_with("bar")).collect();
+        assert_eq!(bars.last().map(String::as_str), Some("bar 0"), "{bars:?}");
     }
 }
