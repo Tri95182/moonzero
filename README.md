@@ -9,7 +9,7 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.7.0, GPL-3.0-or-later, by Tri Nguyen.
+0.9.0, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
 > CardputerZero, with the keyboard, on the panel and on HDMI. Hardware
@@ -18,7 +18,8 @@ helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
 > the stream's size and frame rate on the panel while on HDMI. New in
 > 0.6.0, not yet tried on the device: Sound out (speaker, HDMI, USB,
 > Bluetooth). New in 0.7.0: finding PCs on the network, PC names, and a
-> QR code for pairing from a phone. USB devices (0.3.0) and the air
+> QR code for pairing from a phone. New in 0.9.0, by jose1711: zoom and
+> pan, 10 to 20 fps, and 1080p drawn in time on the panel. USB devices (0.3.0) and the air
 > mouse (0.2.0) are tested only on a PC.
 
 ## What you need
@@ -51,7 +52,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.7.0_arm64.deb
+sudo apt install ./moonzero_0.9.0_arm64.deb
 ```
 
 ## Build
@@ -78,7 +79,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.7.0_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.9.0_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -307,7 +308,7 @@ closes the app there, as Esc held does.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.7.0
+## Limits of 0.9.0
 
 - No HEVC, AV1 or HDR. Finding PCs looks on IPv4 networks only (a PC's
   IPv6 address can still be typed).
