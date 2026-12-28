@@ -7,5 +7,5 @@ cd "$(dirname "$0")/.."
 out=${OUT:-${TMPDIR:-/tmp}/moonzero-test}
 mkdir -p "$out"
 ${CXX:-c++} -std=c++17 -Wall -Ithird_party/moonlight-common-c/src tests/input_test.cpp \
-    src/gs/input.cpp src/gs/util.cpp -lcrypto -o "$out/input_test"
+    src/gs/input.cpp src/gs/zoom.cpp src/gs/util.cpp -lcrypto -o "$out/input_test"
 "$out/input_test"

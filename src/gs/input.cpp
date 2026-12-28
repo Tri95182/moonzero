@@ -3,6 +3,7 @@
 #include "input.hpp"
 
 #include "util.hpp"
+#include "zoom.hpp"
 
 #include <Limelight.h>
 
@@ -17,6 +18,9 @@ namespace {
 enum : uint16_t {
     K_ESC = 1,
     K_MINUS = 12,
+    // What the CardputerZero's Fn and Sym send: KEY_DVD and KEY_CD.
+    K_FN = 389,
+    K_SYM = 383,
     K_EQUAL = 13,
     K_BACKSPACE = 14,
     K_TAB = 15,
@@ -175,6 +179,9 @@ Shortcut shortcut_for(uint16_t code, uint8_t mods) {
     if (code == kQ && shift) return Shortcut::Quit;
     if (code == kM && !shift) return Shortcut::Mode;
     if (code == kN && !shift) return Shortcut::Hdmi;
+    if (code == K_EQUAL && !shift) return Shortcut::ZoomIn;
+    if (code == K_MINUS && !shift) return Shortcut::ZoomOut;
+    if (code == K_V && !shift) return Shortcut::Pan;
     return Shortcut::None;
 }
 
@@ -353,6 +360,58 @@ void Input::key_up(uint16_t code) {
     if (h.synthetic_shift) send_key(VK_LSHIFT, false, mods);
 }
 
+bool Input::pan_while_fn() {
+    bool was = fn_pan_;
+    fn_pan_ = fn_ && Zoom::begin_pan();
+    // Tilting doesn't move it too; zoomed out again, it's the pointer's.
+    if (fn_pan_ || was) set_hold(fn_pan_);
+    return fn_pan_;
+}
+
+// A direction still held as panning ends doesn't go on to move the pointer.
+// Shift, if held, is still the mouse modes' speed.
+void Input::stop_moving() {
+    dirs_.clear();
+    if (mode_ == Mode::Keyboard) fast_ = false;
+}
+
+void Input::end_fn_pan() {
+    if (!fn_pan_) return;
+    fn_pan_ = false;
+    stop_moving();
+    set_hold(false);
+    Zoom::end_pan();
+}
+
+bool Input::pan_press(uint16_t code, int64_t now) { return Zoom::panning() && pan_down(code, now); }
+
+// While the zoomed part is being moved, in any mode: the direction keys
+// move it, faster with Shift, Enter and Space end that, and any other key ends it and
+// goes on to the PC. True if the key stops here.
+bool Input::pan_down(uint16_t code, int64_t now) {
+    switch (code) {
+    case K_F:
+    case K_UP:
+    case K_X:
+    case K_DOWN:
+    case K_Z:
+    case K_LEFT:
+    case K_C:
+    case K_RIGHT: mouse_down(code, now); return true;
+    // Speed, and still Shift on the PC: the key that ends this may need it.
+    case K_LEFTSHIFT:
+    case K_RIGHTSHIFT: fast_ = true; return false;
+    case K_ENTER:
+    case K_SPACE: shortcut_keys_.insert(code); break;
+    default:
+        if (modifier_of(code) || code == K_SYM) return false; // a shortcut may follow
+    }
+    end_fn_pan();
+    stop_moving();
+    Zoom::end_pan();
+    return code == K_ENTER || code == K_SPACE;
+}
+
 void Input::mouse_down(uint16_t code, int64_t now) {
     int dx = 0, dy = 0, button = 0;
     switch (code) {
@@ -393,7 +452,7 @@ void Input::mouse_down(uint16_t code, int64_t now) {
     if (!was_moving) {
         moving_since_ = now;
         last_tick_ = now;
-        LiSendMouseMoveEvent(static_cast<short>(dx * speed(0, fast_)), static_cast<short>(dy * speed(0, fast_)));
+        Zoom::move_pointer(dx * speed(0, fast_), dy * speed(0, fast_));
     }
 }
 
@@ -424,6 +483,10 @@ void Input::set_hold(bool on) {
 }
 
 Shortcut Input::press(uint16_t code, uint32_t ch, int64_t now) {
+    if (code == K_FN) {
+        fn_ = true;
+        return Shortcut::None;
+    }
     // Mouse modes keep Shift for speed, off the PC: it still counts here.
     uint8_t mods = modifiers() | (fast_ ? MODIFIER_SHIFT : 0);
     Shortcut s = shortcut_for(code, mods);
@@ -432,6 +495,7 @@ Shortcut Input::press(uint16_t code, uint32_t ch, int64_t now) {
         return s;
     }
     shortcut_keys_.erase(code); // its release was lost
+    if (pan_press(code, now)) return Shortcut::None;
     if (mode_ != Mode::Keyboard) mouse_down(code, now);
     else key_down(code, ch);
     return Shortcut::None;
@@ -455,12 +519,21 @@ void Input::repeat(uint16_t code, uint32_t ch) {
 }
 
 void Input::release(uint16_t code, int64_t now) {
+    if (code == K_FN) {
+        fn_ = false;
+        end_fn_pan();
+        return;
+    }
     if (shortcut_keys_.erase(code)) return;
-    if (mode_ != Mode::Keyboard) mouse_up(code, now);
+    // Directions and speed are there in keyboard mode only from panning.
+    if (mode_ == Mode::Keyboard && modifier_of(code) == MODIFIER_SHIFT) fast_ = false;
+    if (mode_ != Mode::Keyboard || dirs_.count(code)) mouse_up(code, now);
     else key_up(code);
 }
 
 void Input::release_all() {
+    fn_ = false;
+    end_fn_pan();
     // Plain keys first, then the modifiers, as fingers would lift.
     for (int pass = 0; pass < 2; pass++) {
         for (auto it = held_.begin(); it != held_.end();) {
@@ -483,7 +556,9 @@ void Input::release_all() {
 }
 
 Input::Mode Input::toggle() {
+    bool fn = fn_;
     release_all();
+    fn_ = fn; // still held from Fn+Space: Fn+T may follow
     switch (mode_) {
     case Mode::Keyboard: mode_ = Mode::Mouse; break;
     case Mode::Mouse: mode_ = air_ ? Mode::Air : Mode::Keyboard; break;
@@ -496,6 +571,10 @@ int64_t Input::next_tick() const { return dirs_.empty() ? -1 : last_tick_ + kTic
 
 void Input::tick(int64_t now) {
     if (dirs_.empty() || now < last_tick_ + kTickMs) return;
+    if (mode_ == Mode::Keyboard && !Zoom::panning()) { // it ended with the key held
+        stop_moving();
+        return;
+    }
     int dx = 0, dy = 0;
     for (const auto &d : dirs_) {
         dx += d.second.first;
@@ -506,7 +585,7 @@ void Input::tick(int64_t now) {
     // Catch up on ticks a slow loop missed, without a jump.
     int64_t ticks = std::min<int64_t>((now - last_tick_) / kTickMs, 4);
     int s = speed(now - moving_since_, fast_) * static_cast<int>(ticks);
-    if (dx || dy) LiSendMouseMoveEvent(static_cast<short>(dx * s), static_cast<short>(dy * s));
+    if (dx || dy) Zoom::move_pointer(dx * s, dy * s);
     last_tick_ += ticks * kTickMs;
 }
 

@@ -9,9 +9,10 @@
 //!
 //! The helper also reads keyboards, mice and gamepads plugged in (the
 //! `keyboard` permission on Gh0st OS), and takes Ctrl+Alt+M (mode),
-//! Ctrl+Alt+N (the panel or HDMI) and Ctrl+Alt+Shift+Q (end) from any
-//! keyboard. It says `mz input K M P` (how many keyboards, mice, pads),
-//! `mz mouse-back` (a mouse's middle or side button) and `mz hdmi 1|0`.
+//! Ctrl+Alt+= and - (zoom), Ctrl+Alt+V (move the zoomed part), Ctrl+Alt+N
+//! (the panel or HDMI) and Ctrl+Alt+Shift+Q (end) from any keyboard. It says
+//! `mz input K M P` (how many keyboards, mice, pads), `mz mouse-back` (a
+//! mouse's middle or side button) and `mz hdmi 1|0`.
 //!
 //! The lines it sends, one a key:
 //!
@@ -21,6 +22,9 @@
 //! u CODE        released
 //! x             let go of every key and button
 //! mode          keyboard -> mouse -> air mouse (if on) -> keyboard
+//! zoom in|out   closer by a step (3:1, 2:1, 1:1), or back by one
+//! pan           the direction keys move the zoomed part while Fn is held, as
+//!               they do after a zoom; without Fn, until the next pan
 //! hdmi          the panel or a TV through HDMI
 //! show 1|0      draw the stream on the panel, or stop while the app draws
 //! ```
@@ -30,11 +34,14 @@
 
 use crate::store::{self, AIR, SIZES, RATES, Shared};
 use gh0st_app::prelude::*;
-use gh0st_app::{KeyState, RawKey};
+use gh0st_app::{KeyState, RawKey, codes};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 
 const MODE: u32 = 1;
+const ZOOM_IN: u32 = 2;
+const ZOOM_OUT: u32 = 3;
+const PAN: u32 = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -54,6 +61,9 @@ pub struct Stream {
     end: String,
     /// The helper draws on the panel.
     held: bool,
+    /// Fn is down, from its own press and release: the SDK stops saying so
+    /// after 10 s.
+    fn_down: bool,
     unpaired: bool,
     job: Option<Job>,
     /// Ours: keys and commands to the helper.
@@ -80,6 +90,7 @@ impl Stream {
             error: String::new(),
             end: String::new(),
             held: false,
+            fn_down: false,
             unpaired: false,
             job: None,
             keys: None,
@@ -138,6 +149,7 @@ impl Stream {
         self.send("show 0\n");
         cx.hold_screen(false);
         self.held = false;
+        self.fn_down = false;
     }
 
     fn ended(&mut self, code: Option<i32>, cx: &mut Cx) {
@@ -146,6 +158,7 @@ impl Stream {
             cx.hold_screen(false);
         }
         self.held = false;
+        self.fn_down = false;
         cx.keep_awake(false);
         self.keys = None;
         self.theirs = None;
@@ -211,6 +224,10 @@ impl Page for Stream {
          remote. Hold D to keep the pointer still while you turn back. The buttons \
          and keys are the mouse's. It needs the standard CardputerZero's gyro.\n\n\
          Fn+Space or Ctrl+Alt+M switches: keyboard, mouse, air mouse.\n\n\
+         Fn+T zooms in a step, Fn+G zooms out (Ctrl+Alt+= and Ctrl+Alt+- on other \
+         keyboards). The picture follows the pointer, so move it in a mouse mode. Keep \
+         Fn held after Fn+T, Fn+G or Fn+V, and F Z X C move only the picture, in any \
+         mode, until you let go of Fn. A bigger Size in Stream settings shows more detail.\n\n\
          Ctrl+Alt+N moves the picture to a TV on the HDMI port, and back. With Sound \
          out on Auto, the sound goes with it.\n\n\
          A keyboard, mouse or gamepad plugged in goes to the PC as it is, Esc \
@@ -236,6 +253,9 @@ impl Page for Stream {
     fn commands(&self, c: &mut Commands) {
         c.group("Stream");
         c.add(Command::action(MODE, "Keyboard, mouse or air mouse").keys("Fn+Space").keys_only());
+        c.add(Command::action(ZOOM_IN, "Zoom in").keys("Fn+t").keys_only());
+        c.add(Command::action(ZOOM_OUT, "Zoom out").keys("Fn+g").keys_only());
+        c.add(Command::action(PAN, "Move the zoomed part").keys("Fn+v").keys_only());
     }
 
     fn start(&mut self, cx: &mut Cx) {
@@ -273,6 +293,8 @@ impl Page for Stream {
             s.start.word().into(),
             "--air".into(),
             AIR[s.air].0.into(),
+            "--zoom-at".into(),
+            if s.zoom_pointer { "pointer" } else { "last" }.into(),
             "--hdmi".into(),
             if s.hdmi { "1" } else { "0" }.into(),
             "--sound-out".into(),
@@ -296,6 +318,7 @@ impl Page for Stream {
             cx.hold_screen(false);
         }
         self.held = false;
+        self.fn_down = false;
         cx.keep_awake(false);
         self.keys = None;
         self.theirs = None;
@@ -315,6 +338,11 @@ impl Page for Stream {
     // reads the mouse too and says when one went down. So an Esc waits a
     // moment, and ends the stream only if no such press came with it.
     fn back(&mut self, cx: &mut Cx) -> bool {
+        if self.fn_down && self.raw_keys() {
+            // Fn+Esc, the Esc key itself, after 10 s of Fn: see `raw`.
+            self.send(&format!("d {0} 0\nu {0}\n", codes::ESC));
+            return false;
+        }
         if self.phase != Phase::Streaming || self.mice == 0 {
             return true;
         }
@@ -355,7 +383,26 @@ impl Page for Stream {
         }
     }
 
-    fn raw(&mut self, key: &RawKey, _: &mut Cx) {
+    fn raw(&mut self, key: &RawKey, cx: &mut Cx) {
+        if matches!(key.code, codes::FN | codes::FN_M5) {
+            self.fn_down = key.state != KeyState::Release;
+        } else if self.fn_down && !key.fn_ && key.state != KeyState::Release {
+            // Held for 10 s, Fn no longer counts for the SDK, and its
+            // shortcuts come here as plain keys.
+            let id = match key.code {
+                codes::SPACE => Some(MODE),
+                20 => Some(ZOOM_IN),  // T
+                34 => Some(ZOOM_OUT), // G
+                47 => Some(PAN),      // V
+                _ => None,
+            };
+            if let Some(id) = id {
+                if key.state == KeyState::Press {
+                    self.command(id, Step::Run, cx);
+                }
+                return;
+            }
+        }
         let ch = key.text.map_or(0, u32::from);
         let line = match key.state {
             KeyState::Press => format!("d {} {ch}\n", key.code),
@@ -379,8 +426,12 @@ impl Page for Stream {
         if !self.held {
             self.show(cx);
         }
-        if id == MODE {
-            self.send("mode\n");
+        match id {
+            MODE => self.send("mode\n"),
+            ZOOM_IN => self.send("zoom in\n"),
+            ZOOM_OUT => self.send("zoom out\n"),
+            PAN => self.send("pan\n"),
+            _ => {}
         }
     }
 
@@ -441,10 +492,19 @@ mod tests {
     use super::*;
     use gh0st_app::testing::Driver;
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::{Mutex, MutexGuard};
+
+    /// The tests' stand-in helper is one file: one test at a time.
+    static HELPER: Mutex<()> = Mutex::new(());
+
+    fn helper_lock() -> MutexGuard<'static, ()> {
+        HELPER.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     /// The shell lays the top bar over the app until the app says it is gone.
     #[test]
     fn the_shells_bar_is_off_the_stream() {
+        let _one = helper_lock();
         let helper = store::helper_path();
         std::fs::write(&helper, "#!/bin/sh\necho 'mz ready'\nexec sleep 5\n").unwrap();
         std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -455,5 +515,29 @@ mod tests {
         d.wait(100).jobs(1000).wait(500);
         let bars: Vec<String> = d.heard().into_iter().filter(|m| m.starts_with("bar")).collect();
         assert_eq!(bars.last().map(String::as_str), Some("bar 0"), "{bars:?}");
+    }
+
+    /// A stream whose helper is a script that writes down what it is told.
+    #[test]
+    fn a_long_held_fn_still_zooms() {
+        let _one = helper_lock();
+        let helper = store::helper_path();
+        let heard = format!("{helper}.heard");
+        let script = format!(
+            "#!/bin/bash\necho 'mz ready'\nexec timeout 20 cat <&\"${{@: -1}}\" > '{heard}'\n"
+        );
+        std::fs::write(&helper, script).unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut d = Driver::new(Stream::new(store::shared(), "pc".into(), 1, "Desktop".into()));
+        d.wait(100).jobs(1000).wait(500);
+
+        d.keys("down fn\nt").wait(11_000).keys("t\ng\nv\nspace\nx\nup fn\nt");
+        d.jobs(300);
+        let got = std::fs::read_to_string(&heard).unwrap();
+        // Not the releases: those of the shortcuts go along, to no effect.
+        let got: Vec<&str> = got.lines().filter(|l| !l.starts_with("u ")).collect();
+        let want = ["show 1", "d 464 0", "zoom in", "zoom in", "zoom out", "pan", "mode", "d 45 120", "d 20 116"];
+        assert_eq!(got, want);
     }
 }

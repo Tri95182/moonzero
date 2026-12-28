@@ -15,13 +15,14 @@ extern "C" {
 
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: decode_test IN.h264 OUT.raw fill|whole [LABEL] [WxH]\n");
+        fprintf(stderr, "usage: decode_test IN.h264 OUT.raw fill|whole [LABEL] [ZOOM STEPS] [WxH]\n");
         return 2;
     }
     FILE *f = fopen(argv[1], "rb");
@@ -40,7 +41,10 @@ int main(int argc, char **argv) {
     }
     mz::Video video(screen, strcmp(argv[3], "whole") == 0 ? mz::Fit::Whole : mz::Fit::Fill);
     int w = 640, h = 360;
-    if (argc > 5 && sscanf(argv[5], "%dx%d", &w, &h) != 2) return 2;
+    if (argc > 6 && sscanf(argv[6], "%dx%d", &w, &h) != 2) return 2;
+    mz::Zoom zoom(w, h, 320, 170);
+    for (int i = argc > 5 ? atoi(argv[5]) : 0; i > 0; i--) zoom.closer();
+    video.set_zoom(&zoom);
     if (video.setup(VIDEO_FORMAT_H264, w, h, 30) != 0) return 1;
     video.set_shown(true);
     if (argc > 4) video.set_label(argv[4]);

@@ -7,6 +7,7 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/gs/devices.hpp"
+#include "../src/gs/zoom.hpp"
 #include "../src/gs/hdmi.hpp"
 #include "../src/gs/hdminote.hpp"
 
@@ -33,6 +34,10 @@ int LiSendUtf8TextEvent(const char *text, unsigned int len) {
 }
 int LiSendMouseMoveEvent(short dx, short dy) {
     sent.push_back("move " + std::to_string(dx) + " " + std::to_string(dy));
+    return 0;
+}
+int LiSendMousePositionEvent(short x, short y, short, short) {
+    sent.push_back("at " + std::to_string(x) + " " + std::to_string(y));
     return 0;
 }
 int LiSendMouseButtonEvent(char action, int button) {
@@ -184,6 +189,53 @@ int main() {
         check("a pad's touchpad is nothing", !touchpad.gamepad() && !touchpad.mouse());
     }
 
+    // ---- A keyboard moving the zoomed part
+    {
+        mz::Zoom z(1920, 1080, 320, 170);
+        mz::Zoom::use(&z);
+        mz::Input in(mz::Input::Mode::Keyboard);
+        Devices pd(Devices::Hooks{
+            [&](Shortcut s) { if (s == Shortcut::Pan) z.toggle_pan(); }, nullptr, nullptr,
+            [&](uint16_t c) { return in.pan_press(c, 0); }, [&](uint16_t c) { in.release(c, 0); }});
+        int k = pd.add_fake(keyboard());
+        z.closer();
+        report(pd, k, {ev(EV_KEY, KEY_LEFTCTRL, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_LEFTALT, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_V, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_V, 0)});
+        report(pd, k, {ev(EV_KEY, KEY_LEFTALT, 0)});
+        report(pd, k, {ev(EV_KEY, KEY_LEFTCTRL, 0)});
+        sent.clear();
+        mz::Rect a, b, c;
+        z.view(1920, 1080, a);
+        report(pd, k, {ev(EV_KEY, KEY_RIGHT, 1)});
+        in.tick(100);
+        report(pd, k, {ev(EV_KEY, KEY_RIGHT, 0)});
+        z.view(1920, 1080, b);
+        check("Ctrl+Alt+V, then its Right moves the zoomed part", b.x > a.x && b.y == a.y);
+        in.tick(200);
+        z.view(1920, 1080, c);
+        check("until it is let go", c.x == b.x);
+        report(pd, k, {ev(EV_KEY, KEY_ENTER, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_ENTER, 0)});
+        check("Enter ends that", !mz::Zoom::panning());
+        expect("and none of it reached the PC", {});
+        report(pd, k, {ev(EV_KEY, KEY_RIGHT, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_RIGHT, 0)});
+        expect("then Right is the PC's", {"down 27 m0", "up 27 m0"});
+        z.toggle_pan();
+        report(pd, k, {ev(EV_KEY, KEY_LEFTSHIFT, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_A, 1)});
+        report(pd, k, {ev(EV_KEY, KEY_A, 0)});
+        report(pd, k, {ev(EV_KEY, KEY_LEFTSHIFT, 0)});
+        expect("Shift held while panning, then A: Shift+A", {"down A0 m1", "down 41 m1", "up 41 m1", "up A0 m0"});
+        z.toggle_pan();
+        report(pd, k, {ev(EV_KEY, KEY_LEFT, 1)});
+        pd.remove_fake(k);
+        check("a keyboard unplugged with Left held stops it", in.next_tick() < 0);
+        mz::Zoom::use(nullptr);
+    }
+
     // ---- Keyboard
     int kb = devs.add_fake(keyboard());
     sent.clear();
@@ -204,6 +256,12 @@ int main() {
     report(devs, kb, {ev(EV_KEY, KEY_M, 1)});
     check("Ctrl+Alt+M on a USB keyboard is the mode", last == Shortcut::Mode);
     report(devs, kb, {ev(EV_KEY, KEY_M, 0)});
+    report(devs, kb, {ev(EV_KEY, KEY_EQUAL, 1)});
+    check("Ctrl+Alt+= on a USB keyboard zooms in", last == Shortcut::ZoomIn);
+    report(devs, kb, {ev(EV_KEY, KEY_EQUAL, 0)});
+    report(devs, kb, {ev(EV_KEY, KEY_MINUS, 1)});
+    check("Ctrl+Alt+- on a USB keyboard zooms out", last == Shortcut::ZoomOut);
+    report(devs, kb, {ev(EV_KEY, KEY_MINUS, 0)});
     report(devs, kb, {ev(EV_KEY, KEY_LEFTSHIFT, 1)});
     report(devs, kb, {ev(EV_KEY, KEY_Q, 1)});
     check("Ctrl+Alt+Shift+Q on a USB keyboard ends the stream", last == Shortcut::Quit);

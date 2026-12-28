@@ -25,9 +25,12 @@ namespace mz {
 // never reaches the PC.
 enum class Shortcut {
     None,
-    Mode, // Ctrl+Alt+M: keyboard, mouse, air mouse
-    Hdmi, // Ctrl+Alt+N: the panel or HDMI
-    Quit, // Ctrl+Alt+Shift+Q, as in Moonlight's other clients: end the stream
+    Mode,    // Ctrl+Alt+M: keyboard, mouse, air mouse
+    Hdmi,    // Ctrl+Alt+N: the panel or HDMI
+    ZoomIn,  // Ctrl+Alt+=: closer by a step
+    ZoomOut, // Ctrl+Alt+-: back by a step, up to the whole screen
+    Pan,     // Ctrl+Alt+V: the direction keys move the part in view, or stop that
+    Quit,    // Ctrl+Alt+Shift+Q, as in Moonlight's other clients: end the stream
 };
 
 // The shortcut a key press makes with these modifiers (MODIFIER_*).
@@ -49,6 +52,14 @@ public:
     // Lets go of every key and button the PC holds: before Help, on a mode
     // switch, and when the stream ends.
     void release_all();
+    // Fn is held, on the device's own keyboard.
+    bool fn_held() const { return fn_; }
+    // While Fn stays held, the direction keys move the zoomed part. False
+    // when Fn isn't down or nothing is zoomed.
+    bool pan_while_fn();
+    // A key from another keyboard, while the zoomed part is being moved.
+    // True if it was for that: its release then comes to release().
+    bool pan_press(uint16_t code, int64_t now);
     // Keyboard, mouse, air mouse (if there is one), keyboard.
     Mode toggle();
     Mode mode() const { return mode_; }
@@ -74,6 +85,9 @@ private:
 
     void key_down(uint16_t code, uint32_t ch);
     void key_up(uint16_t code);
+    bool pan_down(uint16_t code, int64_t now);
+    void end_fn_pan();
+    void stop_moving();
     void mouse_down(uint16_t code, int64_t now);
     void mouse_up(uint16_t code, int64_t now);
     uint8_t modifiers() const;
@@ -91,6 +105,8 @@ private:
     // Directions held, by code: -1 left/up, 1 right/down.
     std::map<uint16_t, std::pair<int, int>> dirs_;
     bool fast_ = false;
+    bool fn_ = false;
+    bool fn_pan_ = false; // panning ends as Fn comes up
     int64_t moving_since_ = 0;
     int64_t last_tick_ = 0;
 };
