@@ -66,7 +66,7 @@ impl Page for SettingsPage {
          Air mouse: how far the pointer goes as you turn the CardputerZero. Off leaves \
          it out of the switch. It needs the gyro of the standard CardputerZero; the Lite \
          has none.\n\n\
-         PC screens: how many the PC has. Fn+S shows the next one, and Fn+E makes the \
+         PC screens: how many the PC has. Ctrl+Alt+S shows the next one, Ctrl+Alt+E makes the \
          stream follow the mouse past the side of one. Screen 1 is: where the first \
          stands, for that. If they come in the wrong order, change it."
     }

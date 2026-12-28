@@ -17,6 +17,8 @@ const FORGET: u32 = 3;
 const SETTINGS: u32 = 4;
 
 pub struct Home {
+    /// "moonzero 0.10.1", and "ci20" for one of GitHub's builds.
+    title: String,
     st: Shared,
     list: List,
     /// The checks in flight, and the PC each one asks.
@@ -25,7 +27,9 @@ pub struct Home {
 
 impl Home {
     pub fn new() -> Home {
+        let build = option_env!("DEB_VERSION_SUFFIX").unwrap_or("").replace('+', " ");
         Home {
+            title: format!("moonzero {}{build}", env!("CARGO_PKG_VERSION")),
             st: store::shared(),
             list: List::new(),
             checks: HashMap::new(),
@@ -129,7 +133,7 @@ impl Home {
 
 impl Page for Home {
     fn title(&self) -> &str {
-        "moonzero"
+        &self.title
     }
 
     fn icon(&self) -> &str {
@@ -268,5 +272,22 @@ impl Page for Home {
             })
             .collect();
         ui.list(&self.list, &rows);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gh0st_app::testing::Driver;
+
+    #[test]
+    fn the_top_bar_has_the_version() {
+        let home = Home::new();
+        assert!(home.title().contains(env!("CARGO_PKG_VERSION")));
+        let mut d = Driver::new(home);
+        d.frame();
+        if let Some(p) = std::env::var_os("MOONZERO_SHOT") {
+            d.save(std::path::Path::new(&p)).unwrap();
+        }
     }
 }

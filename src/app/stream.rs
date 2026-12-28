@@ -26,8 +26,6 @@
 //! zoom in|out   closer by a step (3:1, 2:1, 1:1), or back by one
 //! pan           the direction keys move the zoomed part while Fn is held, as
 //!               they do after a zoom; without Fn, until the next pan
-//! screen        the next of the PC's screens
-//! edges         the stream follows the mouse to the next screen, or not
 //! hdmi          the panel or a TV through HDMI
 //! show 1|0      draw the stream on the panel, or stop while the app draws
 //! ```
@@ -45,8 +43,6 @@ const MODE: u32 = 1;
 const ZOOM_IN: u32 = 2;
 const ZOOM_OUT: u32 = 3;
 const PAN: u32 = 4;
-const SCREEN: u32 = 5;
-const EDGES: u32 = 6;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -233,9 +229,9 @@ impl Page for Stream {
          keyboards). The picture follows the pointer, so move it in a mouse mode. Keep \
          Fn held after Fn+T, Fn+G or Fn+V, and F Z X C move only the picture, in any \
          mode, until you let go of Fn. A bigger Size in Stream settings shows more detail.\n\n\
-         A PC with more than one screen: Fn+S (Ctrl+Alt+S) shows the next one and puts \
-         the pointer on it. Fn+E (Ctrl+Alt+E) follows the mouse: push the pointer on past \
-         the left or right edge, and the next screen comes. Fn+E again stops that; games \
+         A PC with more than one screen: Ctrl+Alt+S shows the next one and puts \
+         the pointer on it. Ctrl+Alt+E follows the mouse: push the pointer on past \
+         the left or right edge, and the next screen comes. Ctrl+Alt+E again stops that; games \
          that turn the view with the mouse want it off. Needs Sunshine on the PC, and PC \
          screens set in Stream settings.\n\n\
          Ctrl+Alt+N moves the picture to a TV on the HDMI port, and back. With Sound \
@@ -266,8 +262,6 @@ impl Page for Stream {
         c.add(Command::action(ZOOM_IN, "Zoom in").keys("Fn+t").keys_only());
         c.add(Command::action(ZOOM_OUT, "Zoom out").keys("Fn+g").keys_only());
         c.add(Command::action(PAN, "Move the zoomed part").keys("Fn+v").keys_only());
-        c.add(Command::action(SCREEN, "Next PC screen").keys("Fn+s").keys_only());
-        c.add(Command::action(EDGES, "Follow the mouse to the next screen").keys("Fn+e").keys_only());
     }
 
     fn start(&mut self, cx: &mut Cx) {
@@ -410,8 +404,6 @@ impl Page for Stream {
                 20 => Some(ZOOM_IN),  // T
                 34 => Some(ZOOM_OUT), // G
                 47 => Some(PAN),      // V
-                31 => Some(SCREEN),   // S
-                18 => Some(EDGES),    // E
                 _ => None,
             };
             if let Some(id) = id {
@@ -449,8 +441,6 @@ impl Page for Stream {
             ZOOM_IN => self.send("zoom in\n"),
             ZOOM_OUT => self.send("zoom out\n"),
             PAN => self.send("pan\n"),
-            SCREEN => self.send("screen\n"),
-            EDGES => self.send("edges\n"),
             _ => {}
         }
     }
@@ -552,12 +542,12 @@ mod tests {
         let mut d = Driver::new(Stream::new(store::shared(), "pc".into(), 1, "Desktop".into()));
         d.wait(100).jobs(1000).wait(500);
 
-        d.keys("down fn\nt").wait(11_000).keys("t\ng\nv\ns\ne\nspace\nx\nup fn\nt");
+        d.keys("down fn\nt").wait(11_000).keys("t\ng\nv\nspace\nx\nup fn\nt");
         d.jobs(300);
         let got = std::fs::read_to_string(&heard).unwrap();
         // Not the releases: those of the shortcuts go along, to no effect.
         let got: Vec<&str> = got.lines().filter(|l| !l.starts_with("u ")).collect();
-        let want = ["show 1", "d 464 0", "zoom in", "zoom in", "zoom out", "pan", "screen", "edges", "mode", "d 45 120", "d 20 116"];
+        let want = ["show 1", "d 464 0", "zoom in", "zoom in", "zoom out", "pan", "mode", "d 45 120", "d 20 116"];
         assert_eq!(got, want);
     }
 }

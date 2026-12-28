@@ -122,8 +122,7 @@ std::string end_reason(int code) {
 
 // Reads the app's lines: "d CODE CHAR", "r CODE CHAR", "u CODE", "x",
 // "mode" (keyboard, mouse, air mouse), "zoom in" and "zoom out" (a
-// step), "pan" (move the part in view), "screen" (the PC's next one),
-// "edges" (the stream follows the mouse there, or not), "hdmi" (the panel or the TV),
+// step), "pan" (move the part in view), "hdmi" (the panel or the TV),
 // "show 0|1" (src/app/stream.rs has the list).
 class Commands {
 public:
@@ -490,10 +489,6 @@ int run_stream(const StreamOptions &o) {
                     shortcut(Shortcut::ZoomOut);
                 } else if (line == "pan") {
                     shortcut(Shortcut::Pan);
-                } else if (line == "screen") {
-                    shortcut(Shortcut::Screen);
-                } else if (line == "edges") {
-                    shortcut(Shortcut::Edges);
                 } else if (line == "hdmi") {
                     shortcut(Shortcut::Hdmi);
                 } else if (line == "show 1") {

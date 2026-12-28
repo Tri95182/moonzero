@@ -65,6 +65,9 @@ and unzip it here.
   the pointer: sooner, it would land on the old screen. Following the
   mouse is `Zoom::set_edges`: absolute positions, and a push past the
   side. `tests/zoom_test.cpp` checks both against a model of Sunshine.
+- Don't add Fn shortcuts: the keyboard's driver turns some Fn pairs into
+  media keys (Fn+S is volume down), and the user needs them. Ctrl+Alt+letter
+  works on every keyboard.
 - HDMI (`src/gs/hdmi.*`) drives the DRM card whose driver is `vc4`
   (libdrm): the decoded YUV 4:2:0 frames on the primary plane, which the
   display hardware scales, handed over by a thread of its own: software
