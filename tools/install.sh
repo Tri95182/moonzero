@@ -19,13 +19,14 @@ set -euo pipefail
 REPO="${MOONZERO_REPO:-Tri95182/moonzero}"
 CHANNEL="${MOONZERO_CHANNEL:-latest}"
 case "$CHANNEL" in
-latest | testing) ;;
+latest) TAG=latest ;;
+testing) TAG=testing-build ;;
 *)
     echo "MOONZERO_CHANNEL is latest or testing, not ${CHANNEL}." >&2
     exit 1
     ;;
 esac
-URL="https://github.com/${REPO}/releases/download/${CHANNEL}/moonzero_arm64.deb"
+URL="https://github.com/${REPO}/releases/download/${TAG}/moonzero_arm64.deb"
 
 if [[ "$(dpkg --print-architecture 2>/dev/null)" != "arm64" ]]; then
     echo "This isn't an arm64 system: run it on the CardputerZero." >&2
