@@ -34,7 +34,7 @@
 
 use crate::store::{self, AIR, SIZES, RATES, Shared};
 use gh0st_app::prelude::*;
-use gh0st_app::{KeyState, RawKey};
+use gh0st_app::{KeyState, RawKey, codes};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::{Duration, Instant};
 
@@ -61,6 +61,9 @@ pub struct Stream {
     end: String,
     /// The helper draws on the panel.
     held: bool,
+    /// Fn is down, from its own press and release: the SDK stops saying so
+    /// after 10 s.
+    fn_down: bool,
     unpaired: bool,
     job: Option<Job>,
     /// Ours: keys and commands to the helper.
@@ -87,6 +90,7 @@ impl Stream {
             error: String::new(),
             end: String::new(),
             held: false,
+            fn_down: false,
             unpaired: false,
             job: None,
             keys: None,
@@ -145,6 +149,7 @@ impl Stream {
         self.send("show 0\n");
         cx.hold_screen(false);
         self.held = false;
+        self.fn_down = false;
     }
 
     fn ended(&mut self, code: Option<i32>, cx: &mut Cx) {
@@ -153,6 +158,7 @@ impl Stream {
             cx.hold_screen(false);
         }
         self.held = false;
+        self.fn_down = false;
         cx.keep_awake(false);
         self.keys = None;
         self.theirs = None;
@@ -309,6 +315,7 @@ impl Page for Stream {
             cx.hold_screen(false);
         }
         self.held = false;
+        self.fn_down = false;
         cx.keep_awake(false);
         self.keys = None;
         self.theirs = None;
@@ -328,6 +335,11 @@ impl Page for Stream {
     // reads the mouse too and says when one went down. So an Esc waits a
     // moment, and ends the stream only if no such press came with it.
     fn back(&mut self, cx: &mut Cx) -> bool {
+        if self.fn_down && self.raw_keys() {
+            // Fn+Esc, the Esc key itself, after 10 s of Fn: see `raw`.
+            self.send(&format!("d {0} 0\nu {0}\n", codes::ESC));
+            return false;
+        }
         if self.phase != Phase::Streaming || self.mice == 0 {
             return true;
         }
@@ -368,7 +380,26 @@ impl Page for Stream {
         }
     }
 
-    fn raw(&mut self, key: &RawKey, _: &mut Cx) {
+    fn raw(&mut self, key: &RawKey, cx: &mut Cx) {
+        if matches!(key.code, codes::FN | codes::FN_M5) {
+            self.fn_down = key.state != KeyState::Release;
+        } else if self.fn_down && !key.fn_ && key.state != KeyState::Release {
+            // Held for 10 s, Fn no longer counts for the SDK, and its
+            // shortcuts come here as plain keys.
+            let id = match key.code {
+                codes::SPACE => Some(MODE),
+                20 => Some(ZOOM_IN),  // T
+                34 => Some(ZOOM_OUT), // G
+                47 => Some(PAN),      // V
+                _ => None,
+            };
+            if let Some(id) = id {
+                if key.state == KeyState::Press {
+                    self.command(id, Step::Run, cx);
+                }
+                return;
+            }
+        }
         let ch = key.text.map_or(0, u32::from);
         let line = match key.state {
             KeyState::Press => format!("d {} {ch}\n", key.code),
@@ -450,5 +481,35 @@ impl Page for Stream {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gh0st_app::testing::Driver;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// A stream whose helper is a script that writes down what it is told.
+    #[test]
+    fn a_long_held_fn_still_zooms() {
+        let helper = store::helper_path();
+        let heard = format!("{helper}.heard");
+        let script = format!(
+            "#!/bin/bash\necho 'mz ready'\nexec timeout 20 cat <&\"${{@: -1}}\" > '{heard}'\n"
+        );
+        std::fs::write(&helper, script).unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut d = Driver::new(Stream::new(store::shared(), "pc".into(), 1, "Desktop".into()));
+        d.wait(100).jobs(1000).wait(500);
+
+        d.keys("down fn\nt").wait(11_000).keys("t\ng\nv\nspace\nx\nup fn\nt");
+        d.jobs(300);
+        let got = std::fs::read_to_string(&heard).unwrap();
+        // Not the releases: those of the shortcuts go along, to no effect.
+        let got: Vec<&str> = got.lines().filter(|l| !l.starts_with("u ")).collect();
+        let want = ["show 1", "d 464 0", "zoom in", "zoom in", "zoom out", "pan", "mode", "d 45 120", "d 20 116"];
+        assert_eq!(got, want);
     }
 }
