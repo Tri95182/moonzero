@@ -9,12 +9,23 @@
 # it with apt, which asks for your password and brings the libraries it
 # needs. Run it again to update.
 #
+# For the test build of the testing branch, which may not work, end the
+# line with `| MOONZERO_CHANNEL=testing bash`. The line above goes back.
+#
 # Copyright (C) 2026 Tri Nguyen
 # SPDX-License-Identifier: GPL-3.0-or-later
 set -euo pipefail
 
 REPO="${MOONZERO_REPO:-Tri95182/moonzero}"
-URL="https://github.com/${REPO}/releases/download/latest/moonzero_arm64.deb"
+CHANNEL="${MOONZERO_CHANNEL:-latest}"
+case "$CHANNEL" in
+latest | testing) ;;
+*)
+    echo "MOONZERO_CHANNEL is latest or testing, not ${CHANNEL}." >&2
+    exit 1
+    ;;
+esac
+URL="https://github.com/${REPO}/releases/download/${CHANNEL}/moonzero_arm64.deb"
 
 if [[ "$(dpkg --print-architecture 2>/dev/null)" != "arm64" ]]; then
     echo "This isn't an arm64 system: run it on the CardputerZero." >&2
@@ -42,7 +53,8 @@ fi
 chmod 0644 "$tmp/moonzero_arm64.deb"
 
 echo "Installing (apt asks for your password)"
-sudo apt-get install -y "$tmp/moonzero_arm64.deb"
+# Going back from a test build is a downgrade.
+sudo apt-get install -y --allow-downgrades "$tmp/moonzero_arm64.deb"
 
 echo
 dpkg-query -W -f='Installed ${Package} ${Version}\n' moonzero

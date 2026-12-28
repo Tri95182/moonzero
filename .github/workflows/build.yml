@@ -1,6 +1,8 @@
 # Builds moonzero's arm64 .deb on GitHub. Each run's .deb is in its
 # "Artifacts" section; every build of main is also published as the
-# "latest" release, which tools/install.sh installs on the CardputerZero.
+# "latest" release, which tools/install.sh installs on the CardputerZero,
+# and every build of the testing branch as the "testing" release, which it
+# installs with MOONZERO_CHANNEL=testing.
 name: Build moonzero
 
 on:
@@ -8,7 +10,7 @@ on:
   pull_request:
   workflow_dispatch:
 
-# Read-only token by default; only the release job (main pushes) may write.
+# Read-only token by default; only the release job (main and testing) may write.
 permissions:
   contents: read
 
@@ -47,9 +49,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    # Publishes every successful build of main as the "latest" release, so
-    # the CardputerZero can download it without a GitHub login.
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Publishes every successful build of main as the "latest" release, and
+    # of testing as "testing", so the CardputerZero can download them
+    # without a GitHub login.
+    if: (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testing') && github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -60,22 +63,29 @@ jobs:
           name: moonzero-deb
           path: dist
 
-      - name: Publish the "latest" release
+      - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
+          TAG: ${{ github.ref == 'refs/heads/main' && 'latest' || 'testing' }}
         run: |
           cp dist/moonzero_*_arm64.deb moonzero_arm64.deb
           sha256sum moonzero_arm64.deb > moonzero_arm64.deb.sha256
           assets="moonzero_arm64.deb moonzero_arm64.deb.sha256"
-          notes="Automatic build of ${SHA} ($(basename dist/*.deb)). Install or update on the CardputerZero with: curl -fsSL https://raw.githubusercontent.com/${REPO}/main/tools/install.sh | bash"
+          if [ "$TAG" = latest ]; then
+            title="Latest build"
+            notes="Automatic build of ${SHA} ($(basename dist/*.deb)). Install or update on the CardputerZero with: curl -fsSL https://raw.githubusercontent.com/${REPO}/main/tools/install.sh | bash"
+          else
+            title="Testing build"
+            notes="Test build of ${SHA} ($(basename dist/*.deb)), which may not work. Install it on the CardputerZero with: curl -fsSL https://raw.githubusercontent.com/${REPO}/testing/tools/install.sh | MOONZERO_CHANNEL=testing bash"
+          fi
           # Replace the files in place: deleting and recreating the release
           # would leave a moment when downloads fail.
-          if gh release view latest --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload latest $assets --repo "$REPO" --clobber
-            gh release edit latest --repo "$REPO" --notes "$notes"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" $assets --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --notes "$notes"
           else
-            gh release create latest $assets --repo "$REPO" --target "$SHA" \
-              --prerelease --title "Latest build" --notes "$notes"
+            gh release create "$TAG" $assets --repo "$REPO" --target "$SHA" \
+              --prerelease --title "$title" --notes "$notes"
           fi
