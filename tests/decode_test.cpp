@@ -21,7 +21,7 @@ extern "C" {
 
 int main(int argc, char **argv) {
     if (argc < 4) {
-        fprintf(stderr, "usage: decode_test IN.h264 OUT.raw fill|whole [LABEL]\n");
+        fprintf(stderr, "usage: decode_test IN.h264 OUT.raw fill|whole [LABEL] [WxH]\n");
         return 2;
     }
     FILE *f = fopen(argv[1], "rb");
@@ -39,7 +39,9 @@ int main(int argc, char **argv) {
         return 1;
     }
     mz::Video video(screen, strcmp(argv[3], "whole") == 0 ? mz::Fit::Whole : mz::Fit::Fill);
-    if (video.setup(VIDEO_FORMAT_H264, 640, 360, 30) != 0) return 1;
+    int w = 640, h = 360;
+    if (argc > 5 && sscanf(argv[5], "%dx%d", &w, &h) != 2) return 2;
+    if (video.setup(VIDEO_FORMAT_H264, w, h, 30) != 0) return 1;
     video.set_shown(true);
     if (argc > 4) video.set_label(argv[4]);
 

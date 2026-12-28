@@ -74,7 +74,8 @@ private:
     int decode_unit(const uint8_t *data, size_t len);
     bool show_hw(const HwFrame &f);
     void show_soft(AVFrame *f);
-    void scale(const uint8_t *const data[], const int linesize[], int w, int h, int fmt);
+    void scale(const uint8_t *const data[], const int linesize[], int w, int h, int fmt, bool uncached);
+    bool behind();
     void present_locked();
     void draw_hdmi_note();
     void add_latency(double ms);
@@ -86,11 +87,14 @@ private:
     AVPacket *pkt_ = nullptr;
     SwsContext *sws_ = nullptr;
     std::vector<uint8_t> in_;     // one decode unit, with FFmpeg's padding
+    std::vector<uint8_t> rows_;    // the rows to scale, out of the decoder's uncached memory
     std::vector<uint16_t> scaled_; // the picture at its scaled size
     std::vector<uint16_t> back_;   // the screen, without the label
     std::vector<uint16_t> out_;    // the screen, with the label
     int sw_ = 0, sh_ = 0;          // scaled size
     int src_w_ = 0, src_h_ = 0, src_fmt_ = -1;
+    int step_ = 1;                 // every how many rows of it are read
+    int skipped_ = 0;              // pictures not drawn in a row, being behind
     std::mutex mu_;
     bool shown_ = false;
     bool have_frame_ = false;
