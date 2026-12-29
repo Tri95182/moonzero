@@ -48,6 +48,7 @@ int main(int argc, char **argv) {
     if (video.setup(VIDEO_FORMAT_H264, w, h, 30) != 0) return 1;
     video.set_shown(true);
     if (argc > 4) video.set_label(argv[4]);
+    if (argc > 4 && !strcmp(argv[4], "MOUSE")) video.set_overlay({"29/30 FPS  3.8 MBPS", "NET 58 MS  LOST 1%", "PC 5 MS  DECODE 12 MS"});
 
     // Split the file into access units as the stream's decode units are.
     AVCodecParserContext *parser = av_parser_init(AV_CODEC_ID_H264);

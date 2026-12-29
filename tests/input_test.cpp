@@ -256,6 +256,7 @@ int main() {
         k.press(56, 0, 0);
         check_shortcut("Ctrl+Alt+V moves the part", k.press(47, 'v', 0), mz::Shortcut::Pan);
         check_shortcut("Ctrl+Alt+S is the next screen", k.press(31, 's', 0), mz::Shortcut::Screen);
+        check_shortcut("Ctrl+Alt+I shows the numbers", k.press(23, 'i', 0), mz::Shortcut::Stats);
         check_shortcut("Ctrl+Alt+E follows the mouse", k.press(18, 'e', 0), mz::Shortcut::Edges);
         k.release_all();
         z.closer();
@@ -358,6 +359,33 @@ int main() {
         air.release(389, 1230);
         check_shortcut("and Fn up ends that", pans(), mz::Shortcut::None);
         mz::Zoom::use(nullptr);
+    }
+
+    {
+        // Watch only: moonzero's shortcuts work and nothing else leaves.
+        Input::set_watch_only(true);
+        mz::Zoom z(1920, 1080, 320, 170);
+        mz::Zoom::use(&z);
+        Input k(Input::Mode::Keyboard), m(Input::Mode::Mouse);
+        sent.clear();
+        k.press(30, 'a', 0);
+        k.release(30, 10);
+        k.press(40, 0xe9, 20);
+        k.release(40, 30);
+        m.press(28, 0, 40);
+        m.release(28, 50);
+        m.press(19, 'r', 60);
+        m.release(19, 70);
+        m.press(106, 0, 80);
+        m.release(106, 90);
+        z.set_edges(true);
+        mz::Zoom::move_pointer(5, 5);
+        k.press(29, 0, 100);
+        k.press(56, 0, 110);
+        check_shortcut("watch only: the shortcuts still work", k.press(31, 's', 120), mz::Shortcut::Screen);
+        expect("watch only: nothing goes to the PC", {});
+        mz::Zoom::use(nullptr);
+        Input::set_watch_only(false);
     }
 
     printf(failures ? "%d failed\n" : "all passed\n", failures);

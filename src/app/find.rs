@@ -51,6 +51,13 @@ impl Find {
     fn take(&mut self, address: &str, name: &str, cx: &mut Cx) {
         {
             let mut st = self.st.borrow_mut();
+            let known = st.pcs.having(address).map(|p| p.address.clone());
+            if let Some(known) = known {
+                st.pcs.open_next = Some(known);
+                drop(st);
+                cx.back();
+                return;
+            }
             if st.pcs.find(address).is_none() {
                 st.pcs.add(address);
                 if let Some(pc) = st.pcs.find_mut(address)
@@ -216,7 +223,7 @@ impl Page for Find {
             .found
             .iter()
             .map(|(address, name)| {
-                let known = st.pcs.find(address);
+                let known = st.pcs.having(address);
                 let row = match known {
                     Some(pc) if pc.paired => Row::tag(name, "Paired", Tone::Ok),
                     Some(_) => Row::tag(name, "Added", Tone::Info),

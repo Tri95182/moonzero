@@ -26,6 +26,8 @@ struct StreamOptions {
     bool zoom_at_pointer = true; // or at the last place, moved by hand
     int screens = 2;                 // how many the PC has
     bool first_screen_right = false; // the first is the rightmost
+    bool stats = false;      // the stream's numbers over the picture
+    bool watch_only = false; // no keys, mouse or gamepad to the PC
     int air = 2; // the air mouse: 0 off, 1 slow, 2 normal, 3 fast
     bool hdmi = false; // start on the TV, if one is plugged in
     bool hw = true;    // the hardware decoder, where it answers

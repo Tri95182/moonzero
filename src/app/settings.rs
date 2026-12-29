@@ -68,7 +68,13 @@ impl Page for SettingsPage {
          has none.\n\n\
          PC screens: how many the PC has. Ctrl+Alt+S shows the next one, Ctrl+Alt+E makes the \
          stream follow the mouse past the side of one. Screen 1 is: where the first \
-         stands, for that. If they come in the wrong order, change it."
+         stands, for that. If they come in the wrong order, change it.\n\n\
+         Show numbers: frames a second, delay and lost frames over the picture. \
+         Ctrl+Alt+I switches in a stream.\n\n\
+         Watch only: no key, mouse or gamepad reaches the PC. moonzero's own shortcuts \
+         still work, from the keys here.\n\n\
+         Quit the game on Esc: leaving a stream also quits what runs on the PC. Save \
+         first: the PC isn't asked. Off leaves it running, to go on with later."
     }
 
     fn key(&mut self, key: Key, cx: &mut Cx) {
@@ -100,6 +106,9 @@ impl Page for SettingsPage {
             11 if self.gyro => s.air = cycle(s.air, d, AIR.len()),
             12 => s.screens = cycle(s.screens - 1, d, MAX_SCREENS) + 1,
             13 => s.first_right = !s.first_right,
+            14 => s.stats = !s.stats,
+            15 => s.watch_only = !s.watch_only,
+            16 => s.quit_on_leave = !s.quit_on_leave,
             _ => return,
         }
         s.save(cx);
@@ -128,6 +137,9 @@ impl Page for SettingsPage {
                 Row::choice("Air mouse", if self.gyro { AIR[s.air].1 } else { "No gyro" }).icon("mouse-pointer-2"),
                 Row::choice("PC screens", &screens).icon("monitor"),
                 Row::choice("Screen 1 is", if s.first_right { "Rightmost" } else { "Leftmost" }).icon("monitor"),
+                Row::toggle("Show numbers", s.stats).icon("cpu"),
+                Row::toggle("Watch only", s.watch_only).icon("monitor"),
+                Row::toggle("Quit the game on Esc", s.quit_on_leave).icon("power"),
             ],
         );
     }

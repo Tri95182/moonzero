@@ -17,12 +17,15 @@ const FORGET: u32 = 3;
 const SETTINGS: u32 = 4;
 
 pub struct Home {
-    /// "moonzero 0.10.1", and "ci20" for one of GitHub's builds.
+    /// "moonzero 0.11.0", and "ci20" for one of GitHub's builds.
     title: String,
     st: Shared,
     list: List,
     /// The checks in flight, and the PC each one asks.
     checks: HashMap<Job, String>,
+    /// The PC just added, to open once it says who it is: it may be one
+    /// that's here already, by another address.
+    opening: Option<String>,
 }
 
 impl Home {
@@ -33,6 +36,7 @@ impl Home {
             st: store::shared(),
             list: List::new(),
             checks: HashMap::new(),
+            opening: None,
         }
     }
 
@@ -85,12 +89,56 @@ impl Home {
             {
                 pc.reach = Reach::Checking;
             }
-            let job = cx.spawn(&[&helper, "info", "--host", &address]);
-            self.checks.insert(job, address);
+            self.check(&helper, address, cx);
         }
     }
 
+    fn check(&mut self, helper: &str, address: String, cx: &mut Cx) {
+        let host = self.st.borrow().pcs.host_args(&address);
+        let mut argv = vec![helper, "info"];
+        argv.extend(host.iter().map(String::as_str));
+        let job = cx.spawn(&argv);
+        self.checks.insert(job, address);
+    }
+
+    /// The PC says who it is. The same one as another entry: one from here.
+    fn known(&mut self, address: &str, id: &str, cx: &mut Cx) {
+        let mut st = self.st.borrow_mut();
+        let Some(pc) = st.pcs.find_mut(address) else {
+            return;
+        };
+        if pc.id == id {
+            return;
+        }
+        // Some other PC, at one of this one's addresses on another network.
+        if !pc.id.is_empty() && !pc.others.is_empty() {
+            pc.reach = Reach::Offline;
+            return;
+        }
+        if let Some((left, gone)) = st.pcs.know(address, id) {
+            // Its own pairing, if it had one, isn't needed any more.
+            let helper = store::helper_path();
+            cx.spawn(&[&helper, "forget", "--host", &gone]);
+            for a in self.checks.values_mut().chain(&mut self.opening) {
+                if *a == gone {
+                    *a = left.clone();
+                }
+            }
+            let i = st.pcs.list.iter().position(|p| p.address == left).unwrap_or(0);
+            self.list.set_len(st.pcs.list.len());
+            self.list.select(i);
+            let text = format!("{} now has {} addresses", st.pcs.label(&left), st.pcs.list[i].others.len() + 1);
+            cx.toast_tone(Tone::Ok, &text);
+        }
+        st.pcs.save_or_warn(cx);
+    }
+
     fn checked(&mut self, address: &str, event: JobEvent, cx: &mut Cx) {
+        if let JobEvent::Line(l) = &event
+            && let Some(("id", id)) = store::parse_line(l)
+        {
+            return self.known(address, id, cx);
+        }
         let mut st = self.st.borrow_mut();
         let Some(pc) = st.pcs.find_mut(address) else {
             return;
@@ -116,6 +164,9 @@ impl Home {
                 pc.name = args.to_string();
                 changed = true;
             }
+            "via" => pc.via = args.to_string(),
+            // Another PC answered at its address (see `known`).
+            "paired" | "running" if pc.reach == Reach::Offline => {}
             // "?": the PC didn't say; keep what we knew.
             "paired" if args == "1" || args == "0" => {
                 let p = args == "1";
@@ -146,6 +197,8 @@ impl Page for Home {
          Add the PC: moonzero looks for it on this network, or you type its address. \
          Then pair: moonzero shows a PIN that you type into Sunshine's web page, on \
          the PC or on your phone with the QR code.\n\n\
+         A PC with two addresses, like its own at home and its Tailscale one, is one \
+         entry: add it by each, and moonzero uses the best that answers.\n\n\
          moonzero talks only to the PCs you add, on your network, and to those that \
          answer when you look for PCs. It keeps their \
          addresses and its pairing keys in ~/.config/moonzero, readable only by you. \
@@ -193,7 +246,9 @@ impl Page for Home {
             let i = self.st.borrow().pcs.list.iter().position(|p| p.address == address);
             if let Some(i) = i {
                 self.list.select(i);
-                self.open(address, cx);
+                cx.busy("Asking the PC");
+                self.opening = Some(address.clone());
+                self.check(&store::helper_path(), address, cx);
                 return;
             }
         }
@@ -227,7 +282,13 @@ impl Page for Home {
         if matches!(event, JobEvent::Done(_)) {
             self.checks.remove(&job);
         }
+        let done = matches!(event, JobEvent::Done(_));
         self.checked(&address, event, cx);
+        if done && self.opening.as_ref() == Some(&address) {
+            self.opening = None;
+            cx.idle();
+            self.open(address, cx);
+        }
     }
 
     fn key(&mut self, key: Key, cx: &mut Cx) {
@@ -251,11 +312,13 @@ impl Page for Home {
             );
             return;
         }
+        let addresses: Vec<String> = st.pcs.list.iter().map(|pc| pc.addresses()).collect();
         let rows: Vec<Row> = st
             .pcs
             .list
             .iter()
-            .map(|pc| {
+            .zip(&addresses)
+            .map(|(pc, addresses)| {
                 let row = match pc.reach {
                     Reach::Unknown | Reach::Checking => Row::tag(pc.label(), "...", Tone::Info),
                     Reach::Offline => Row::tag(pc.label(), "Offline", Tone::Info).dim(),
@@ -265,7 +328,7 @@ impl Page for Home {
                 };
                 let row = row.icon("monitor");
                 if !pc.name.is_empty() && pc.name != pc.address {
-                    row.note(&pc.address)
+                    row.note(addresses)
                 } else {
                     row
                 }

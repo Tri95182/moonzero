@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace mz {
 
@@ -37,5 +38,11 @@ std::string stream_line(int w, int h, int got, int want);
 // Frames a second from `frames` in `ms`, rounded, never over `want`: a
 // second measured a little short would otherwise say 31 of 30.
 int measured_fps(int frames, int64_t ms, int want);
+
+// The stream's numbers for the panel, three short lines: "29/30 FPS  3.8
+// MBPS", "NET 58 MS  LOST 2%", "PC 5 MS  DECODE 12 MS". rtt below 0 and
+// host 0: not known. lost and got are frames.
+std::vector<std::string> stats_text(int fps, int want, double mbps, int rtt, int lost, int got, double host_ms,
+                                    double decode_ms);
 
 } // namespace mz

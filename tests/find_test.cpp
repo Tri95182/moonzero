@@ -7,7 +7,10 @@
 #include "../src/gs/finder.hpp"
 #include "../src/gs/mdns.hpp"
 
+#include <arpa/inet.h>
 #include <cstdio>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <string>
 #include <vector>
 
@@ -142,10 +145,43 @@ void by_hand() {
     check("a /32: no one", mz::sweep_hosts(0x0A000001, 0xFFFFFFFF).empty());
 }
 
+// A listener on the loopback, whose port is returned.
+int listener(const char *ip, uint16_t &port) {
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a{};
+    a.sin_family = AF_INET;
+    inet_pton(AF_INET, ip, &a.sin_addr);
+    a.sin_port = htons(port);
+    socklen_t n = sizeof a;
+    if (bind(fd, reinterpret_cast<sockaddr *>(&a), n) != 0 || listen(fd, 5) != 0) return -1;
+    getsockname(fd, reinterpret_cast<sockaddr *>(&a), &n);
+    port = ntohs(a.sin_port);
+    return fd;
+}
+
+void which_address() {
+    using mz::address_rank;
+    check("home addresses first", address_rank("192.168.1.5") == 0 && address_rank("10.1.2.3") == 0 &&
+                                      address_rank("172.31.0.1") == 0 && address_rank("fd00::5") == 0);
+    check("then others", address_rank("8.8.8.8") == 1 && address_rank("172.32.0.1") == 1 &&
+                             address_rank("100.63.0.1") == 1 && address_rank("100.128.0.1") == 1);
+    check("then Tailscale's", address_rank("100.119.75.69") == 2 && address_rank("100.127.0.1") == 2 &&
+                                  address_rank("fd7a:115c:a1e0::1") == 2);
+    check("then names", address_rank("gamer.local") == 3);
+
+    uint16_t port = 0;
+    int fd = listener("127.0.0.1", port);
+    auto r = mz::reachable({{"gamer.local", port}, {"127.0.0.9", port}, {"127.0.0.1", port}}, 1000);
+    check("only the one that answers", r.size() == 1 && r[0] == 2);
+    check("none", mz::reachable({{"127.0.0.9", port}}, 500).empty());
+    close(fd);
+}
+
 } // namespace
 
 int main() {
     by_hand();
+    which_address();
     printf(failures ? "%d failed\n" : "all passed\n", failures);
     return failures ? 1 : 0;
 }

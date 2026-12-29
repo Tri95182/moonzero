@@ -68,6 +68,18 @@ public:
     // Whole pictures received, not changes to the last: one starts each
     // screen the PC goes to.
     int key_frames() const { return key_frames_; }
+    // Frames received, and those lost on the way.
+    int units() const { return units_; }
+    int lost() const { return lost_; }
+    // The mean time the PC took for a frame since the last call, in ms; 0
+    // if it doesn't say.
+    double take_host_ms();
+    // Opens the hardware decoder afresh with the next frame: it takes
+    // frames and gives no picture.
+    void restart_decoder() { restart_ = true; }
+    // Lines over the picture on the panel, small and at the bottom; none
+    // clears them.
+    void set_overlay(std::vector<std::string> lines);
     // Whether the hardware decodes now, and the mean time from a frame
     // going in to its picture coming out since the last call, in ms.
     bool hardware() const { return hardware_.load(); }
@@ -77,7 +89,13 @@ public:
     void set_stats(const std::string &stream, const std::string &decoder);
 
 private:
-    std::atomic<int> key_frames_{0};
+    std::atomic<int> key_frames_{0}, units_{0}, lost_{0};
+    std::atomic<int64_t> host_tenths_{0};
+    std::atomic<int> host_n_{0};
+    std::atomic<bool> restart_{false};
+    int last_number_ = 0; // of the frame before
+    std::vector<std::string> overlay_;
+    void draw_overlay();
     bool open_software(int width, int height);
     int decode_unit(const uint8_t *data, size_t len);
     bool show_hw(const HwFrame &f);

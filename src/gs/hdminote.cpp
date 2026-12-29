@@ -3,6 +3,8 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "hdminote.hpp"
+
+#include <cstdio>
 #include "font.hpp"
 
 #include <algorithm>
@@ -66,6 +68,19 @@ int measured_fps(int frames, int64_t ms, int want) {
     if (frames <= 0 || ms <= 0) return 0;
     int fps = static_cast<int>(std::lround(frames * 1000.0 / static_cast<double>(ms)));
     return want > 0 ? std::min(fps, want) : fps;
+}
+
+std::vector<std::string> stats_text(int fps, int want, double mbps, int rtt, int lost, int got, double host_ms,
+                                    double decode_ms) {
+    char a[48], b[48], c[48], net[16] = "NET -";
+    snprintf(a, sizeof a, "%d/%d FPS  %.1f MBPS", fps, want, mbps);
+    if (rtt >= 0) snprintf(net, sizeof net, "NET %d MS", std::min(rtt, 9999));
+    int all = lost + got, pct = all > 0 ? (lost * 100 + all - 1) / all : 0; // any loss is at least 1
+    snprintf(b, sizeof b, "%s  LOST %d%%", net, pct);
+    int dec = static_cast<int>(decode_ms + 0.5);
+    if (host_ms > 0) snprintf(c, sizeof c, "PC %d MS  DECODE %d MS", static_cast<int>(host_ms + 0.5), dec);
+    else snprintf(c, sizeof c, "DECODE %d MS", dec);
+    return {a, b, c};
 }
 
 } // namespace mz

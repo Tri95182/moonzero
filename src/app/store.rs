@@ -17,12 +17,15 @@ pub type Shared = Rc<RefCell<State>>;
 pub struct State {
     pub pcs: Pcs,
     pub stream: StreamSettings,
+    /// The user left a stream of this PC and wants its game quit.
+    pub quit_game: Option<String>,
 }
 
 pub fn shared() -> Shared {
     Rc::new(RefCell::new(State {
         pcs: Pcs::default(),
         stream: StreamSettings::default(),
+        quit_game: None,
     }))
 }
 
@@ -48,6 +51,15 @@ pub fn helper_path() -> String {
         .and_then(|p| p.parent().map(|d| d.join("moonzero-gs")))
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| "/usr/share/APPLaunch/bin/moonzero-gs".into())
+}
+
+/// Starts the helper on a PC, by whichever of its addresses answers.
+pub fn spawn_for(st: &Shared, address: &str, verb: &str, more: &[&str], cx: &mut Cx) -> Job {
+    let (helper, host) = (helper_path(), st.borrow().pcs.host_args(address));
+    let mut argv = vec![helper.as_str(), verb];
+    argv.extend(host.iter().map(String::as_str));
+    argv.extend(more);
+    cx.spawn(&argv)
 }
 
 /// ~/.config/moonzero, or $XDG_CONFIG_HOME/moonzero.
@@ -77,9 +89,38 @@ pub struct Pc {
     pub reach: Reach,
     /// The app id running on it, 0 for none.
     pub running: i64,
+    /// Its other addresses: away from home, say. The helper uses the best
+    /// that answers. The certificate stays kept by `address`.
+    pub others: Vec<String>,
+    /// The PC's own id, to know it by at any address.
+    pub id: String,
+    /// The address that last answered.
+    pub via: String,
 }
 
 impl Pc {
+    fn new(address: &str) -> Pc {
+        Pc {
+            address: address.to_string(),
+            name: String::new(),
+            paired: false,
+            reach: Reach::Unknown,
+            running: 0,
+            others: Vec::new(),
+            id: String::new(),
+            via: String::new(),
+        }
+    }
+
+    /// The address to show, and how many more there are.
+    pub fn addresses(&self) -> String {
+        let shown = if self.via.is_empty() { &self.address } else { &self.via };
+        match self.others.len() {
+            0 => shown.clone(),
+            n => format!("{shown} +{n} more"),
+        }
+    }
+
     pub fn label(&self) -> &str {
         if self.name.is_empty() { &self.address } else { &self.name }
     }
@@ -118,12 +159,15 @@ impl Pcs {
             }
             let name = f.next().unwrap_or("").to_string();
             let paired = f.next() == Some("1");
+            // Since 0.11; earlier versions stop at the three before.
+            let id = f.next().unwrap_or("").to_string();
+            let others = f.next().unwrap_or("").split(',').filter(|a| !a.is_empty()).map(String::from).collect();
             self.list.push(Pc {
-                address,
                 name,
                 paired,
-                reach: Reach::Unknown,
-                running: 0,
+                id,
+                others,
+                ..Pc::new(&address)
             });
         }
     }
@@ -139,10 +183,12 @@ impl Pcs {
         let clean = |s: &str| s.replace(['\t', '\n', '\r'], " ");
         for pc in &self.list {
             out.push_str(&format!(
-                "{}\t{}\t{}\n",
+                "{}\t{}\t{}\t{}\t{}\n",
                 clean(&pc.address),
                 clean(&pc.name),
-                if pc.paired { 1 } else { 0 }
+                if pc.paired { 1 } else { 0 },
+                clean(&pc.id),
+                clean(&pc.others.join(","))
             ));
         }
         let mut f = std::fs::OpenOptions::new()
@@ -166,14 +212,47 @@ impl Pcs {
 
     pub fn add(&mut self, address: &str) {
         if self.find(address).is_none() {
-            self.list.push(Pc {
-                address: address.to_string(),
-                name: String::new(),
-                paired: false,
-                reach: Reach::Unknown,
-                running: 0,
-            });
+            self.list.push(Pc::new(address));
         }
+    }
+
+    /// The PC that has this address, first or not.
+    pub fn having(&self, address: &str) -> Option<&Pc> {
+        self.list.iter().find(|p| p.address == address || p.others.iter().any(|a| a == address))
+    }
+
+    /// `--host` and the rest, for the helper to reach this PC by.
+    pub fn host_args(&self, address: &str) -> Vec<String> {
+        let mut v = vec!["--host".to_string(), address.to_string()];
+        if let Some(pc) = self.find(address)
+            && !pc.others.is_empty()
+        {
+            v.extend(["--also".into(), pc.others.join(","), "--id".into(), pc.id.clone()]);
+        }
+        v
+    }
+
+    /// The PC at `address` turned out to have this id. If another entry is
+    /// the same PC, the two become one: the paired one, or the older, gets
+    /// the other's addresses. Returns the address of the one left, and of
+    /// the one gone.
+    pub fn know(&mut self, address: &str, id: &str) -> Option<(String, String)> {
+        let me = self.list.iter().position(|p| p.address == address)?;
+        self.list[me].id = id.to_string();
+        let twin = self.list.iter().enumerate().position(|(i, p)| i != me && p.id == id)?;
+        let (a, b) = (me.min(twin), me.max(twin));
+        let (keep, drop) = if self.list[b].paired && !self.list[a].paired { (b, a) } else { (a, b) };
+        let gone = self.list.remove(drop);
+        let left = &mut self.list[if drop < keep { keep - 1 } else { keep }];
+        for x in std::iter::once(&gone.address).chain(&gone.others) {
+            if *x != left.address && !left.others.contains(x) && left.others.len() < 7 {
+                left.others.push(x.clone());
+            }
+        }
+        if left.name.is_empty() {
+            left.name = gone.name;
+        }
+        Some((left.address.clone(), gone.address))
     }
 
     pub fn remove(&mut self, address: &str) {
@@ -285,6 +364,12 @@ pub struct StreamSettings {
     pub hw: bool,
     /// Start on the TV through HDMI, when one is plugged in.
     pub hdmi: bool,
+    /// The stream's numbers over the picture.
+    pub stats: bool,
+    /// Nothing goes to the PC.
+    pub watch_only: bool,
+    /// Leaving a stream quits its game on the PC.
+    pub quit_on_leave: bool,
     pub start: Start,
     /// An index into AIR.
     pub air: usize,
@@ -302,6 +387,9 @@ impl Default for StreamSettings {
             out: 0,
             hw: true,
             hdmi: false,
+            stats: false,
+            watch_only: false,
+            quit_on_leave: false,
             start: Start::Keyboard,
             air: 2,
             zoom_pointer: true,
@@ -340,6 +428,15 @@ impl StreamSettings {
         if let Some(v) = s.get_bool("moonzero.hdmi") {
             self.hdmi = v;
         }
+        if let Some(v) = s.get_bool("moonzero.stats") {
+            self.stats = v;
+        }
+        if let Some(v) = s.get_bool("moonzero.watch_only") {
+            self.watch_only = v;
+        }
+        if let Some(v) = s.get_bool("moonzero.quit_on_leave") {
+            self.quit_on_leave = v;
+        }
         if let Some(v) = s.get_bool("moonzero.hw") {
             self.hw = v;
         }
@@ -373,6 +470,9 @@ impl StreamSettings {
         s.set_bool("moonzero.pc_sound", self.pc_sound);
         s.set_str("moonzero.sound_out", OUTS[self.out].0);
         s.set_bool("moonzero.hdmi", self.hdmi);
+        s.set_bool("moonzero.stats", self.stats);
+        s.set_bool("moonzero.watch_only", self.watch_only);
+        s.set_bool("moonzero.quit_on_leave", self.quit_on_leave);
         s.set_bool("moonzero.hw", self.hw);
         s.set_str("moonzero.start", self.start.word());
         s.set_bool("moonzero.zoom_pointer", self.zoom_pointer);
@@ -394,9 +494,43 @@ impl StreamSettings {
     }
 }
 
+/// The tests' stand-in helper is one file: one test at a time.
+#[cfg(test)]
+pub fn helper_lock() -> std::sync::MutexGuard<'static, ()> {
+    static HELPER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    HELPER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn pcs(rows: &[(&str, &str, bool)]) -> Pcs {
+        let mut p = Pcs::default();
+        for (address, id, paired) in rows {
+            p.list.push(Pc { id: id.to_string(), paired: *paired, ..Pc::new(address) });
+        }
+        p
+    }
+
+    #[test]
+    fn one_pc_at_two_addresses_becomes_one_entry() {
+        let mut p = pcs(&[("192.168.1.5", "A", false), ("10.0.0.9", "B", true), ("100.64.0.5", "", true)]);
+        // The paired one stays, whichever came first: its key is kept by it.
+        assert_eq!(p.know("100.64.0.5", "A"), Some(("100.64.0.5".into(), "192.168.1.5".into())));
+        assert_eq!(p.list.len(), 2);
+        assert_eq!(p.having("192.168.1.5").unwrap().address, "100.64.0.5");
+        assert_eq!(
+            p.host_args("100.64.0.5"),
+            ["--host", "100.64.0.5", "--also", "192.168.1.5", "--id", "A"]
+        );
+        assert_eq!(p.host_args("10.0.0.9"), ["--host", "10.0.0.9"]);
+        assert_eq!(p.know("100.64.0.5", "A"), None, "once is enough");
+        // A name joins too, and the unpaired newcomer goes.
+        p.add("gamer.local");
+        assert_eq!(p.know("gamer.local", "A"), Some(("100.64.0.5".into(), "gamer.local".into())));
+        assert_eq!(p.find("100.64.0.5").unwrap().others, ["192.168.1.5", "gamer.local"]);
+    }
 
     #[test]
     fn helper_lines_split_into_verb_and_args() {

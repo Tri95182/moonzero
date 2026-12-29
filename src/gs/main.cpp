@@ -79,8 +79,10 @@ int usage() {
             "          [--mode keyboard|mouse|air] [--air off|slow|normal|fast]\n"
             "          [--zoom-at pointer|last]\n"
             "          [--screens 2] [--first-screen left|right]\n"
+            "          [--stats 1|0] [--watch-only 1|0]\n"
             "          [--hdmi 1|0] [--hw 1|0] [--keys-fd N]\n"
             "          [--sound-out auto|builtin|hdmi|usb|bluetooth]\n"
+            "  any:    [--also ADDR,ADDR] [--id PC-ID]  the PC's other addresses\n"
             "       moonzero-gs find [--ms N]\n"
             "       moonzero-gs sound\n"
             "       moonzero-gs gyro [--seconds 20]\n"
@@ -111,6 +113,8 @@ int cmd_info(Host &host) {
     }
     say("online", "1");
     say("host", one_line(si->hostname, 64));
+    if (!si->uniqueid.empty()) say("id", one_line(si->uniqueid, 64));
+    say("via", host.address().host);
     int running = si->current_game;
     std::string paired = "0";
     auto me = Identity::load(false, err);
@@ -499,6 +503,38 @@ static void find_by_mdns(Address &a) {
     if (mz::mdns::resolve(name, ip, 1500)) a.connect = ip;
 }
 
+// A PC with more than one address (--also, commas between): the best one
+// that answers now and, by --id, is that PC and not another at the same
+// address on some other network. The certificate, kept by the first
+// address, settles it. None answers: the first, to fail as it would.
+static Address choose_address(const Address &first, const std::string &also, const std::string &id) {
+    std::vector<Address> all{first};
+    for (size_t at = 0; at < also.size();) {
+        size_t comma = std::min(also.find(',', at), also.size());
+        if (auto a = parse_address(also.substr(at, comma - at))) all.push_back(*a);
+        at = comma + 1;
+    }
+    std::string pin = first.host + ":" + std::to_string(first.port);
+    std::vector<std::pair<std::string, uint16_t>> numbers;
+    for (auto &a : all) {
+        a.pin = pin;
+        numbers.emplace_back(a.host, a.port);
+    }
+    auto is_it = [&](const Address &a) {
+        std::string err;
+        auto si = Host(a).info_http(err);
+        return si && (id.empty() || si->uniqueid == id);
+    };
+    for (size_t i : mz::reachable(numbers, 2500))
+        if (is_it(all[i])) return all[i];
+    for (auto &a : all) {
+        if (mz::address_rank(a.host) != 3) continue;
+        find_by_mdns(a);
+        if (is_it(a)) return a;
+    }
+    return first;
+}
+
 // The sound server's outputs, and what each Sound out setting picks, on
 // the panel and on HDMI.
 static int cmd_sound() {
@@ -557,7 +593,8 @@ int main(int argc, char **argv) {
         say("error", "That isn't an address: use the PC's IP address or name");
         return 2;
     }
-    find_by_mdns(*addr);
+    if (cmd != "forget" && !opt["also"].empty()) *addr = choose_address(*addr, opt["also"], opt["id"]);
+    if (addr->connect.empty()) find_by_mdns(*addr);
     Host host(*addr);
 
     if (cmd == "info") return cmd_info(host);
@@ -589,6 +626,8 @@ int main(int argc, char **argv) {
         o.zoom_at_pointer = opt["zoom-at"] != "last";
         if (opt.count("screens")) o.screens = atoi(opt["screens"].c_str());
         o.first_screen_right = opt["first-screen"] == "right";
+        o.stats = opt["stats"] == "1";
+        o.watch_only = opt["watch-only"] == "1";
         o.hdmi = opt["hdmi"] == "1";
         o.hw = opt["hw"] != "0";
         o.keys_fd = opt.count("keys-fd") ? atoi(opt["keys-fd"].c_str()) : -1;

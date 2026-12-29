@@ -12,18 +12,33 @@ Screens::Screens(int count, bool first_right) : count_(std::clamp(count, 1, 12))
 
 bool Screens::next() {
     if (count_ < 2) return false;
-    show((now_ + 1) % count_);
-    return true;
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = 1; i < count_; i++) {
+            int n = (now_ + i) % count_;
+            if (bad_.count(n)) continue;
+            show(n);
+            return true;
+        }
+        bad_.clear();
+    }
+    return false;
 }
 
 bool Screens::beside(int dir) {
     int n = now_ + (first_right_ ? -dir : dir);
-    if (n < 0 || n >= count_) return false;
+    if (n < 0 || n >= count_ || bad_.count(n)) return false;
     show(n);
     return true;
 }
 
+void Screens::give_up() {
+    bad_.insert(now_);
+    bad_.erase(before_);
+    show(before_);
+}
+
 void Screens::show(int n) {
+    before_ = now_;
     now_ = n;
     auto key = [](int vk, bool down, int mods) {
         LiSendKeyboardEvent(static_cast<short>(0x8000 | vk), down ? KEY_ACTION_DOWN : KEY_ACTION_UP,

@@ -7,6 +7,7 @@
 #include <Limelight.h>
 
 #include <algorithm>
+#include <atomic>
 
 namespace mz {
 
@@ -19,6 +20,7 @@ constexpr int kPush = 10;
 
 std::mutex g_mu;
 Zoom *g_zoom = nullptr;
+std::atomic<bool> g_watch_only{false};
 
 } // namespace
 
@@ -168,7 +170,7 @@ void Zoom::clamp_view() {
 }
 
 void Zoom::send() const {
-    if (away_) return;
+    if (away_ || g_watch_only) return;
     LiSendMousePositionEvent(static_cast<short>(px_), static_cast<short>(py_), static_cast<short>(sw_),
                              static_cast<short>(sh_));
 }
@@ -187,6 +189,8 @@ bool Zoom::map(int64_t now, Rect &r) const {
     r = {vx_ * 1000 / sw_, vy_ * 1000 / sh_, pw_ * scale_ * 1000 / sw_, ph_ * scale_ * 1000 / sh_};
     return true;
 }
+
+void Zoom::set_watch_only(bool on) { g_watch_only = on; }
 
 void Zoom::use(Zoom *z) {
     std::lock_guard<std::mutex> l(g_mu);
@@ -228,7 +232,7 @@ void Zoom::move_pointer(int dx, int dy) {
         }
         if (z.away_) return;
     }
-    LiSendMouseMoveEvent(static_cast<short>(dx), static_cast<short>(dy));
+    if (!g_watch_only) LiSendMouseMoveEvent(static_cast<short>(dx), static_cast<short>(dy));
 }
 
 bool Zoom::panning() {

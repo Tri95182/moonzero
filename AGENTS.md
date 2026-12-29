@@ -65,6 +65,19 @@ and unzip it here.
   the pointer: sooner, it would land on the old screen. Following the
   mouse is `Zoom::set_edges`: absolute positions, and a push past the
   side. `tests/zoom_test.cpp` checks both against a model of Sunshine.
+- A screen Sunshine can't capture it retries for good, sending nothing.
+  `SwitchWatch` (`switchwatch.hpp`) tells that from a still screen (key
+  frame and picture came, then nothing) and from a stuck hardware decoder
+  (frames, no picture: opened afresh once). `Screens::give_up` goes back.
+- One entry per PC: `Pc::id` is Sunshine's `uniqueid`, `Pcs::know` merges two
+  with the same. The helper gets `--host FIRST --also A,B --id ID` and picks
+  (`choose_address`, `mz::reachable`). The certificate is kept by the first
+  address (`Address::pin`): the id comes over plain HTTP and proves nothing,
+  the certificate does.
+- `--keys-fd` stays the helper's last argument: a test's stand-in reads it.
+- Delay: Sunshine already writes the "no reordering" limits into its H.264
+  (max_num_reorder_frames 0), so Moonlight PC's SPS patch for the Pi's
+  decoder isn't needed. DECODE in Ctrl+Alt+I shows if that changes.
 - Don't add Fn shortcuts: the keyboard's driver turns some Fn pairs into
   media keys (Fn+S is volume down), and the user needs them. Ctrl+Alt+letter
   works on every keyboard.

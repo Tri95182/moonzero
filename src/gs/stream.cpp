@@ -10,6 +10,7 @@
 #include "hdminote.hpp"
 #include "http.hpp"
 #include "screens.hpp"
+#include "switchwatch.hpp"
 #include "zoom.hpp"
 
 #include <Limelight.h>
@@ -286,6 +287,7 @@ int run_stream(const StreamOptions &o) {
     });
     if (o.air > 0 && !has_air) logf("no gyro: no air mouse");
     Zoom::use(&zoom);
+    Input::set_watch_only(o.watch_only);
     Input input(o.mode, has_air, [&air](bool hold) { air.set_frozen(hold); });
     Commands cmds(o.keys_fd);
     if (o.keys_fd >= 0) fcntl(o.keys_fd, F_SETFL, fcntl(o.keys_fd, F_GETFL) | O_NONBLOCK);
@@ -321,17 +323,25 @@ int run_stream(const StreamOptions &o) {
         say("hdmi", on ? "1" : "0");
     };
     // The PC's screens. A change is through with the next key frame, which
-    // starts the new screen's picture; without one, after a while.
+    // starts the new screen's picture (switchwatch.hpp); with no picture,
+    // back to the one before.
     Screens screens(o.screens, o.first_screen_right);
-    int64_t switch_until = 0;
-    int switch_keys = 0;
-    auto switching = [&](int dir) {
+    SwitchWatch watch;
+    bool going_back = false;
+    int switch_units = 0;
+    auto switching = [&](int dir, const std::string &label = "") {
         zoom.leave(dir);
-        switch_keys = video.key_frames();
-        switch_until = now_ms() + 2500;
-        show_label(screens.label(), 1500);
+        watch.start(now_ms(), video.units(), video.key_frames(), video.frames());
+        switch_units = video.units();
+        going_back = !label.empty();
+        show_label(going_back ? label : screens.label(), going_back ? 3000 : 1500);
     };
     zoom.set_on_cross([] { wake(); });
+    // The stream's numbers, as stats() last took them.
+    bool show_stats = o.stats;
+    std::vector<std::string> numbers{"MEASURING"};
+    auto stats_lines = [&] { video.set_overlay(show_stats ? numbers : std::vector<std::string>{}); };
+    stats_lines();
     bool quit = false;
     auto shortcut = [&](Shortcut s) {
         switch (s) {
@@ -364,7 +374,7 @@ int run_stream(const StreamOptions &o) {
             break;
         case Shortcut::Screen:
             Zoom::end_pan();
-            if (switch_until) break; // one at a time
+            if (watch.waiting()) break; // one at a time
             if (screens.next()) switching(0);
             else show_label("ONLY ONE SCREEN", 1500);
             break;
@@ -375,6 +385,10 @@ int run_stream(const StreamOptions &o) {
             }
             zoom.set_edges(!zoom.edges());
             show_label(zoom.edges() ? "FOLLOW MOUSE ON" : "FOLLOW MOUSE OFF", 1500);
+            break;
+        case Shortcut::Stats:
+            show_stats = !show_stats;
+            stats_lines();
             break;
         case Shortcut::Quit: quit = true; break;
         case Shortcut::None: break;
@@ -392,7 +406,7 @@ int run_stream(const StreamOptions &o) {
     });
     devices.set_wake(wake);
     g_devices = &devices;
-    devices.start();
+    if (!o.watch_only) devices.start();
     if (o.hdmi) set_hdmi(true);
 
     std::string end = "stopped";
@@ -407,17 +421,31 @@ int run_stream(const StreamOptions &o) {
     };
     video.set_stats(stream_line(o.width, o.height, -1, o.fps), decoder_line(0));
     int64_t stats_t = now_ms(), stats_at = stats_t + 1000;
-    int stats_frames = video.frames(), stats_n = 0;
+    int stats_frames = video.frames(), stats_n = 0, stats_units = video.units(), stats_lost = video.lost();
+    uint32_t stats_bytes = 0;
     auto stats = [&] {
         int64_t t = now_ms();
+        int64_t took = std::max<int64_t>(1, t - stats_t);
         int fps = measured_fps(video.frames() - stats_frames, t - stats_t, o.fps);
         stats_frames = video.frames();
         stats_t = t;
         double ms = video.take_latency_ms();
-        video.set_stats(stream_line(o.width, o.height, fps, o.fps), decoder_line(ms));
+        RTP_VIDEO_STATS rtp;
+        LiGetRTPVideoStats(&rtp);
+        uint32_t rtt = 0, var = 0;
+        bool has_rtt = LiGetEstimatedRttInfo(&rtt, &var);
+        int units = video.units() - stats_units, lost = video.lost() - stats_lost;
+        stats_units += units;
+        stats_lost += lost;
+        double mbps = static_cast<double>(rtp.byteCountReceived - stats_bytes) * 8 / 1000 / static_cast<double>(took);
+        stats_bytes = rtp.byteCountReceived;
+        numbers = stats_text(fps, o.fps, mbps, has_rtt ? static_cast<int>(rtt) : -1, lost, units, video.take_host_ms(), ms);
+        stats_lines();
+        // The TV's note has the first line and the decoder already.
+        video.set_stats(stream_line(o.width, o.height, fps, o.fps), show_stats ? numbers[1] : decoder_line(ms));
         if (++stats_n % 10 == 0)
-            logf("%s decoding, %d of %d fps, %.1f ms a frame", video.hardware() ? "hardware" : "software", fps,
-                 o.fps, ms);
+            logf("%s decoding, %d of %d fps, %.1f ms a frame; %s, %s", video.hardware() ? "hardware" : "software",
+                 fps, o.fps, ms, numbers[0].c_str(), numbers[1].c_str());
     };
     say("decoder", video.hardware() ? "hardware" : "software");
 
@@ -433,7 +461,7 @@ int run_stream(const StreamOptions &o) {
         int64_t wake_at = label_until > 0 ? label_until : -1;
         for (int64_t t : {input.next_tick(), devices.next_wake(), stats_at})
             if (t >= 0 && (wake_at < 0 || t < wake_at)) wake_at = t;
-        if (switch_until) wake_at = wake_at < 0 ? now_ms() + 30 : std::min(wake_at, now_ms() + 30);
+        if (watch.on()) wake_at = wake_at < 0 ? now_ms() + 30 : std::min(wake_at, now_ms() + 30);
         int timeout = wake_at < 0 ? -1 : static_cast<int>(std::max<int64_t>(0, wake_at - now_ms()));
         int pr = poll(p.data(), static_cast<nfds_t>(p.size()), timeout);
         if (pr < 0 && errno != EINTR) break;
@@ -441,12 +469,26 @@ int run_stream(const StreamOptions &o) {
         devices.tick(now_ms());
         devices.apply_rumble();
         if (g_hdmi_changed.exchange(false)) video.redraw(); // the panel's note
-        if (switch_until && (video.key_frames() != switch_keys || now_ms() >= switch_until)) {
-            switch_until = 0;
+        switch (watch.step(now_ms(), video.units(), video.key_frames(), video.frames())) {
+        case SwitchWatch::Say::Arrived: zoom.arrive(); break;
+        case SwitchWatch::Say::Restart: video.restart_decoder(); break;
+        case SwitchWatch::Say::Failed: {
             zoom.arrive();
+            std::string which = screens.label();
+            logf("%s: no picture in %d ms: %d frames came", which.c_str(), SwitchWatch::kFailMs,
+                 video.units() - switch_units);
+            if (going_back) {
+                show_label("NO PICTURE", 3000);
+                break;
+            }
+            screens.give_up();
+            switching(0, "NO PICTURE FROM " + which);
+            break;
+        }
+        case SwitchWatch::Say::Nothing: break;
         }
         int cross = zoom.take_cross();
-        if (cross && !switch_until && screens.beside(cross)) switching(cross);
+        if (cross && !watch.waiting() && screens.beside(cross)) switching(cross);
         if (now_ms() >= stats_at) {
             stats();
             stats_at = now_ms() + 1000;
@@ -495,7 +537,7 @@ int run_stream(const StreamOptions &o) {
                     video.set_shown(true);
                     shown = true;
                     sync_air();
-                    if (!shown_once && !poor) show_label(input.label(), 1500);
+                    if (!shown_once && !poor) show_label(o.watch_only ? "WATCH ONLY" : input.label(), 1500);
                     shown_once = true;
                 } else if (line == "show 0") {
                     video.set_shown(false);

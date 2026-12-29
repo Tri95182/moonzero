@@ -431,6 +431,11 @@ int main() {
     {
         // The panel's note while on HDMI.
         check("stream line before a second's measured", mz::stream_line(1920, 1080, -1, 30) == "PC 1920X1080 30 FPS");
+        auto n1 = mz::stats_text(29, 30, 3.84, 58, 1, 200, 5.2, 11.6);
+        check("the numbers", n1.size() == 3 && n1[0] == "29/30 FPS  3.8 MBPS" && n1[1] == "NET 58 MS  LOST 1%" &&
+                                 n1[2] == "PC 5 MS  DECODE 12 MS");
+        auto n2 = mz::stats_text(0, 60, 0, -1, 0, 0, 0, 0);
+        check("the numbers, none known", n2[1] == "NET -  LOST 0%" && n2[2] == "DECODE 0 MS");
         check("stream line with frames", mz::stream_line(1280, 720, 58, 60) == "PC 1280X720 58/60 FPS");
         check("30 frames in a second is 30", mz::measured_fps(30, 1000, 30) == 30);
         check("a second measured short isn't 31 of 30", mz::measured_fps(31, 1000, 30) == 30);

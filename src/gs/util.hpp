@@ -43,6 +43,8 @@ struct Address {
     uint16_t port = 47989;
     std::string connect;   // where to connect, if not `host`: a NAME.local
                            // that only multicast DNS could find
+    std::string pin;       // "host:port" the certificate is kept by, if this
+                           // is another address of a PC paired by that one
     const std::string &dial() const { return connect.empty() ? host : connect; }
 };
 std::optional<Address> parse_address(std::string_view s);

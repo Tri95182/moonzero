@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mz {
@@ -28,5 +29,14 @@ std::vector<std::string> local_sweep_hosts(size_t max = 1024);
 // Those of `hosts` that accept a connection on `port` within `ms`, all
 // tried at once.
 std::vector<std::string> sweep(const std::vector<std::string> &hosts, uint16_t port, int ms);
+
+// Which of a PC's addresses to try first: 0 this network's kind (private,
+// link-local), 1 any other, 2 a VPN's like Tailscale's (100.64.0.0/10 and
+// its IPv6 range), 3 a name, which takes looking up.
+int address_rank(const std::string &host);
+
+// The addresses, as numbers, that take a connection, best rank first. Waits
+// `ms` at most, and only a moment for better ones once one has answered.
+std::vector<size_t> reachable(const std::vector<std::pair<std::string, uint16_t>> &addresses, int ms);
 
 } // namespace mz

@@ -41,6 +41,8 @@ pub struct Apps {
     load_job: Option<Job>,
     quit_job: Option<Job>,
     quit_error: String,
+    /// Quit what runs, once the list says what: the user left the stream.
+    quit_next: bool,
 }
 
 impl Apps {
@@ -61,6 +63,7 @@ impl Apps {
             load_job: None,
             quit_job: None,
             quit_error: String::new(),
+            quit_next: false,
         }
     }
 
@@ -75,8 +78,7 @@ impl Apps {
         self.error.clear();
         self.unpaired = false;
         self.running_next = 0;
-        let helper = store::helper_path();
-        self.load_job = Some(cx.spawn(&[&helper, "apps", "--host", &self.address]));
+        self.load_job = Some(store::spawn_for(&self.st, &self.address, "apps", &[], cx));
     }
 
     fn loaded(&mut self, code: Option<i32>) {
@@ -156,8 +158,7 @@ impl Apps {
         }
         cx.busy("Quitting the app on the PC");
         self.quit_error.clear();
-        let helper = store::helper_path();
-        self.quit_job = Some(cx.spawn(&[&helper, "quit", "--host", &self.address]));
+        self.quit_job = Some(store::spawn_for(&self.st, &self.address, "quit", &[], cx));
     }
 }
 
@@ -200,6 +201,9 @@ impl Page for Apps {
 
     // Back from a stream: what runs on the PC may have changed.
     fn uncovered(&mut self, cx: &mut Cx) {
+        let mut st = self.st.borrow_mut();
+        self.quit_next = st.quit_game.take().is_some_and(|a| a == self.address);
+        drop(st);
         if self.phase != Phase::Unpaired {
             self.load(cx);
         }
@@ -221,7 +225,12 @@ impl Page for Apps {
         if self.load_job == Some(job) {
             match event {
                 JobEvent::Line(l) => self.line(&l),
-                JobEvent::Done(code) => self.loaded(code),
+                JobEvent::Done(code) => {
+                    self.loaded(code);
+                    if std::mem::take(&mut self.quit_next) && self.phase == Phase::Ready {
+                        self.quit(cx);
+                    }
+                }
                 _ => {}
             }
             return;
@@ -313,5 +322,36 @@ impl Page for Apps {
             })
             .collect();
         ui.list(&self.list, &rows);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gh0st_app::testing::Driver;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Leaving a stream with Esc quits the game, if that's asked for.
+    #[test]
+    fn leaving_quits_the_game() {
+        let _one = store::helper_lock();
+        let helper = store::helper_path();
+        let heard = format!("{helper}.verbs");
+        let script = format!(
+            "#!/bin/sh\necho $1 >> '{heard}'\ncase $1 in\n\
+             apps) printf 'mz app 42\\tGame\\nmz running 42\\nmz done\\n';;\n\
+             stream) echo 'mz ready'; exec sleep 5;;\nesac\n"
+        );
+        for (on, want) in [(false, "apps\nstream\napps\n"), (true, "apps\nstream\napps\nquit\napps\n")] {
+            let _ = std::fs::remove_file(&heard);
+            std::fs::write(&helper, &script).unwrap();
+            std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let st = store::shared();
+            st.borrow_mut().stream.quit_on_leave = on;
+            let mut d = Driver::new(Apps::new(st, "pc".into()));
+            d.wait(100).jobs(1000).keys("enter").wait(300).jobs(1000).keys("esc");
+            d.wait(300).jobs(1000).wait(300).jobs(1000).wait(300).jobs(1000);
+            assert_eq!(std::fs::read_to_string(&heard).unwrap(), want, "on: {on}");
+        }
     }
 }

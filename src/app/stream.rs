@@ -10,7 +10,7 @@
 //! The helper also reads keyboards, mice and gamepads plugged in (the
 //! `keyboard` permission on Gh0st OS), and takes Ctrl+Alt+M (mode),
 //! Ctrl+Alt+= and - (zoom), Ctrl+Alt+V (move the zoomed part), Ctrl+Alt+S
-//! (next screen), Ctrl+Alt+E (follow the mouse to the next), Ctrl+Alt+N
+//! (next screen), Ctrl+Alt+I (its numbers), Ctrl+Alt+E (follow the mouse to the next), Ctrl+Alt+N
 //! (the panel or HDMI) and Ctrl+Alt+Shift+Q (end) from any keyboard. It says
 //! `mz input K M P` (how many keyboards, mice, pads), `mz mouse-back` (a
 //! mouse's middle or side button) and `mz hdmi 1|0`.
@@ -138,6 +138,14 @@ impl Stream {
         }
     }
 
+    /// The user ends the stream, rather than the connection or the OS.
+    fn leaving(&self) {
+        let mut st = self.st.borrow_mut();
+        if st.stream.quit_on_leave && self.phase == Phase::Streaming {
+            st.quit_game = Some(self.address.clone());
+        }
+    }
+
     fn show(&mut self, cx: &mut Cx) {
         cx.hold_screen(true);
         self.held = true;
@@ -188,6 +196,9 @@ impl Stream {
             let why = self.end.clone();
             cx.toast(&why);
         }
+        if self.end == "stopped" {
+            self.leaving(); // Ctrl+Alt+Shift+Q
+        }
         cx.back();
     }
 }
@@ -233,7 +244,10 @@ impl Page for Stream {
          the pointer on it. Ctrl+Alt+E follows the mouse: push the pointer on past \
          the left or right edge, and the next screen comes. Ctrl+Alt+E again stops that; games \
          that turn the view with the mouse want it off. Needs Sunshine on the PC, and PC \
-         screens set in Stream settings.\n\n\
+         screens set in Stream settings. A screen Sunshine gets no picture of is left out.\n\n\
+         Ctrl+Alt+I shows the stream's numbers: frames a second of those asked for and \
+         the data they take; NET, the time to the PC and back, and the frames lost on the \
+         way; PC and DECODE, the time a frame takes there and here.\n\n\
          Ctrl+Alt+N moves the picture to a TV on the HDMI port, and back. With Sound \
          out on Auto, the sound goes with it.\n\n\
          A keyboard, mouse or gamepad plugged in goes to the PC as it is, Esc \
@@ -276,11 +290,9 @@ impl Page for Stream {
         let st = self.st.borrow();
         let s = &st.stream;
         let (w, h, _) = SIZES[s.size];
-        let args = [
-            store::helper_path(),
-            "stream".into(),
-            "--host".into(),
-            self.address.clone(),
+        let mut args = vec![store::helper_path(), "stream".to_string()];
+        args.extend(st.pcs.host_args(&self.address));
+        args.extend([
             "--app".into(),
             self.app_id.to_string(),
             "--size".into(),
@@ -311,9 +323,13 @@ impl Page for Stream {
             store::OUTS[s.out].0.into(),
             "--hw".into(),
             if s.hw { "1" } else { "0" }.into(),
+            "--stats".into(),
+            if s.stats { "1" } else { "0" }.into(),
+            "--watch-only".into(),
+            if s.watch_only { "1" } else { "0" }.into(),
             "--keys-fd".into(),
             theirs.as_raw_fd().to_string(),
-        ];
+        ]);
         drop(st);
         let argv: Vec<&str> = args.iter().map(String::as_str).collect();
         self.job = Some(cx.spawn(&argv));
@@ -354,6 +370,7 @@ impl Page for Stream {
             return false;
         }
         if self.phase != Phase::Streaming || self.mice == 0 {
+            self.leaving();
             return true;
         }
         let now = Instant::now();
@@ -376,6 +393,7 @@ impl Page for Stream {
         self.esc = None;
         if !self.esc_was_mouse(at) {
             self.send("x\n");
+            self.leaving();
             cx.back();
         }
     }
@@ -502,14 +520,7 @@ mod tests {
     use super::*;
     use gh0st_app::testing::Driver;
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::{Mutex, MutexGuard};
-
-    /// The tests' stand-in helper is one file: one test at a time.
-    static HELPER: Mutex<()> = Mutex::new(());
-
-    fn helper_lock() -> MutexGuard<'static, ()> {
-        HELPER.lock().unwrap_or_else(|e| e.into_inner())
-    }
+    use store::helper_lock;
 
     /// The shell lays the top bar over the app until the app says it is gone.
     #[test]

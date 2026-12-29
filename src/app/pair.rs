@@ -61,8 +61,7 @@ impl Pair {
         self.stage.clear();
         self.error.clear();
         self.paired = false;
-        let helper = store::helper_path();
-        self.job = Some(cx.spawn(&[&helper, "pair", "--host", &self.address, "--pin", &self.pin]));
+        self.job = Some(store::spawn_for(&self.st, &self.address, "pair", &["--pin", &self.pin], cx));
     }
 
     fn done(&mut self, cx: &mut Cx) {

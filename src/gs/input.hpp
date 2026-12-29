@@ -32,6 +32,7 @@ enum class Shortcut {
     Pan,     // Ctrl+Alt+V: the direction keys move the part in view, or stop that
     Screen,  // Ctrl+Alt+S: the next of the PC's screens
     Edges,   // Ctrl+Alt+E: the stream follows the mouse to the next screen, or not
+    Stats,   // Ctrl+Alt+I: the stream's numbers over the picture, or not
     Quit,    // Ctrl+Alt+Shift+Q, as in Moonlight's other clients: end the stream
 };
 
@@ -64,6 +65,9 @@ public:
     bool pan_press(uint16_t code, int64_t now);
     // Keyboard, mouse, air mouse (if there is one), keyboard.
     Mode toggle();
+    // Nothing goes to the PC, from any Input or Zoom: keys only work
+    // moonzero's own shortcuts.
+    static void set_watch_only(bool on);
     Mode mode() const { return mode_; }
     const char *label() const {
         return mode_ == Mode::Keyboard ? "KEYBOARD" : mode_ == Mode::Mouse ? "MOUSE" : "AIR MOUSE";

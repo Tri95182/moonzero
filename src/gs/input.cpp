@@ -8,6 +8,7 @@
 #include <Limelight.h>
 
 #include <algorithm>
+#include <atomic>
 #include <string>
 
 namespace mz {
@@ -115,8 +116,21 @@ enum : uint16_t {
     VK_OEM_7 = 0xDE,      // ' "
 };
 
+std::atomic<bool> g_watch_only{false};
+
+void send_button(char action, int button) {
+    if (!g_watch_only) LiSendMouseButtonEvent(action, button);
+}
+void send_scroll(signed char clicks) {
+    if (!g_watch_only) LiSendScrollEvent(clicks);
+}
+void send_text(const char *s, unsigned n) {
+    if (!g_watch_only) LiSendUtf8TextEvent(s, n);
+}
+
 // Moonlight clients mark virtual keys with the high bit.
 void send_key(uint16_t vk, bool down, uint8_t mods) {
+    if (g_watch_only) return;
     LiSendKeyboardEvent(static_cast<short>(0x8000 | vk), down ? KEY_ACTION_DOWN : KEY_ACTION_UP,
                         static_cast<char>(mods));
 }
@@ -173,7 +187,7 @@ int speed(int64_t held_ms, bool fast) {
 } // namespace
 
 Shortcut shortcut_for(uint16_t code, uint8_t mods) {
-    constexpr uint16_t kQ = 16, kE = 18, kS = 31, kN = 49, kM = 50;
+    constexpr uint16_t kQ = 16, kE = 18, kI = 23, kS = 31, kN = 49, kM = 50;
     if ((mods & (MODIFIER_CTRL | MODIFIER_ALT)) != (MODIFIER_CTRL | MODIFIER_ALT)) return Shortcut::None;
     bool shift = mods & MODIFIER_SHIFT;
     if (code == kQ && shift) return Shortcut::Quit;
@@ -184,7 +198,13 @@ Shortcut shortcut_for(uint16_t code, uint8_t mods) {
     if (code == K_V && !shift) return Shortcut::Pan;
     if (code == kS && !shift) return Shortcut::Screen;
     if (code == kE && !shift) return Shortcut::Edges;
+    if (code == kI && !shift) return Shortcut::Stats;
     return Shortcut::None;
+}
+
+void Input::set_watch_only(bool on) {
+    g_watch_only = on;
+    Zoom::set_watch_only(on);
 }
 
 uint16_t Input::vk_for_code(uint16_t code) {
@@ -339,7 +359,7 @@ void Input::key_down(uint16_t code, uint32_t ch) {
         // Not on a US keyboard at all: type it as text.
         if (ch >= 0x80 && ch < 0x110000) {
             std::string s = utf8(static_cast<char32_t>(ch));
-            LiSendUtf8TextEvent(s.c_str(), static_cast<unsigned>(s.size()));
+            send_text(s.c_str(), static_cast<unsigned>(s.size()));
         }
         return;
     }
@@ -433,8 +453,8 @@ void Input::mouse_down(uint16_t code, int64_t now) {
         // The air mouse's lift: the pointer stays while D is held.
         if (mode_ == Mode::Air) set_hold(true);
         return;
-    case K_R: LiSendScrollEvent(1); return;
-    case K_V: LiSendScrollEvent(-1); return;
+    case K_R: send_scroll(1); return;
+    case K_V: send_scroll(-1); return;
     case K_LEFTSHIFT:
     case K_RIGHTSHIFT: fast_ = true; return;
     default:
@@ -445,7 +465,7 @@ void Input::mouse_down(uint16_t code, int64_t now) {
     }
     if (button) {
         if (buttons_.count(code)) return;
-        LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, button);
+        send_button(BUTTON_ACTION_PRESS, button);
         buttons_[code] = button;
         return;
     }
@@ -470,7 +490,7 @@ void Input::mouse_up(uint16_t code, int64_t now) {
     }
     auto b = buttons_.find(code);
     if (b != buttons_.end()) {
-        LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b->second);
+        send_button(BUTTON_ACTION_RELEASE, b->second);
         buttons_.erase(b);
         return;
     }
@@ -508,8 +528,8 @@ void Input::repeat(uint16_t code, uint32_t ch) {
     if (shortcut_keys_.count(code)) return;
     if (mode_ != Mode::Keyboard) {
         // Scrolling goes on while held; movement has its own ticks.
-        if (code == K_R) LiSendScrollEvent(1);
-        if (code == K_V) LiSendScrollEvent(-1);
+        if (code == K_R) send_scroll(1);
+        if (code == K_V) send_scroll(-1);
         return;
     }
     // A held key repeats on the PC as a real keyboard's does.
@@ -549,7 +569,7 @@ void Input::release_all() {
             key_up(code);
         }
     }
-    for (const auto &b : buttons_) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b.second);
+    for (const auto &b : buttons_) send_button(BUTTON_ACTION_RELEASE, b.second);
     buttons_.clear();
     dirs_.clear();
     fast_ = false;

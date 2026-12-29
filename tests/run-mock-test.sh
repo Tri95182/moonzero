@@ -37,6 +37,17 @@ want "the app list ends" "mz done" "$apps"
 out=$($gs stream --host "$addr" --app 881448767 --fb-file "$tmp/fb.raw" 2>&1 || true)
 want "a stream reaches RTSP" "mz stage RTSP handshake" "$out"
 want "and says why it stopped" "mz error The PC didn't start the stream" "$out"
+# The same PC by more addresses: 127.0.0.9 is no one, and the pairing is the
+# first address's.
+out=$($gs info --host "$addr" --also "127.0.0.9:1" --id MOCK 2>&1)
+want "its id" "^mz id MOCK$" "$out"
+mkdir -p "$tmp/two/.config"
+cp -r "$HOME/.config/moonzero" "$tmp/two/.config/"
+for f in "$tmp"/two/.config/moonzero/pins/*; do mv "$f" "$(echo "$f" | sed "s/127[._]0[._]0[._]1\([._:-]\)$port/127.0.0.9\1$port/")"; done
+out=$(HOME="$tmp/two" $gs apps --host "127.0.0.9:$port" --also "$addr" --id MOCK 2>&1 || true)
+want "by its other address, with the first one's pairing" "mz done" "$out"
+out=$($gs info --host "127.0.0.9:$port" --also "$addr" --id OTHER 2>&1 || true)
+want "another PC at that address isn't it" "mz online 0" "$out"
 want "quit the app" "mz quit" "$($gs quit --host "$addr" 2>&1)"
 want "keys and pin are private" "600" "$(stat -c %a "$HOME/.config/moonzero/client/key.pem")"
 # The PC reinstalled: a new certificate. HTTPS must refuse it.

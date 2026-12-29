@@ -6,13 +6,17 @@
 // Copyright (C) 2026 Tri Nguyen
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../src/gs/screens.hpp"
+#include "../src/gs/switchwatch.hpp"
 #include "../src/gs/util.hpp"
 #include "../src/gs/zoom.hpp"
 
 #include <Limelight.h>
 
 #include <algorithm>
+#include <algorithm>
+#include <array>
 #include <cstdio>
+#include <functional>
 #include <set>
 #include <string>
 
@@ -195,6 +199,52 @@ int main() {
     check("first rightmost: nothing right of it", r.beside(1) ? "yes" : "no", "no");
     r.beside(-1);
     check("and the second on its left", on(), "2");
+    {
+        // Three screens, the second without a picture.
+        pc.count = 3;
+        mz::Screens s(3);
+        s.next();
+        check("to the second", on(), "2");
+        s.give_up();
+        check("no picture there: back to the first", on(), "1");
+        s.next();
+        check("next is now the third", on(), "3");
+        check("follow mouse stops at the bad one", s.beside(-1) ? "yes" : "no", "no");
+        s.give_up();
+        check("no picture there either: the first", on(), "1");
+        check("then they get another try", s.next() ? "yes" : "no", "yes");
+        check("from the second again", on(), "2");
+    }
+    {
+        using W = mz::SwitchWatch;
+        // Runs a watch from 0 ms, asking each 30 ms; what(ms) gives units,
+        // keys and pictures. Returns what it said, with the times.
+        auto run = [](std::function<std::array<int, 3>(int)> what) {
+            W w;
+            std::string said;
+            auto a = what(0);
+            w.start(0, a[0], a[1], a[2]);
+            for (int t = 30; w.on() && t < 20000; t += 30) {
+                a = what(t);
+                W::Say s = w.step(t, a[0], a[1], a[2]);
+                const char *n = s == W::Say::Arrived ? "arrived" : s == W::Say::Restart ? "restart" : "failed";
+                if (s != W::Say::Nothing) said += std::string(said.empty() ? "" : ", ") + n + " " + std::to_string(t / 1000);
+            }
+            return said + (w.on() ? ", never ends" : "");
+        };
+        using A = std::array<int, 3>;
+        check("a good switch", run([](int t) { return t < 600 ? A{9, 1, 9} : A{9 + t / 33, 2, 9 + t / 33}; }), "arrived 0");
+        check("a still screen is no failure", run([](int t) { return t < 600 ? A{9, 1, 9} : A{10, 2, 10}; }), "arrived 0");
+        check("no frames at all: back", run([](int) { return A{9, 1, 9}; }), "arrived 2, failed 4");
+        check("the old screen's last frames, then none: back",
+              run([](int t) { return A{9 + std::min(t / 33, 5), 1, 9 + std::min(t / 33, 5)}; }), "arrived 2, failed 4");
+        check("frames and no picture: a new decoder, then back",
+              run([](int t) { return A{9 + t / 33, 2 , 9}; }), "restart 1, arrived 2, failed 5");
+        check("a new decoder that helps",
+              run([](int t) { return A{9 + t / 33, t < 1500 ? 1 + (t >= 300) : 3, t < 1500 ? 9 : 9 + t / 33}; }),
+              "arrived 0, restart 1");
+        check("a PC that ignores the switch", run([](int t) { return A{9 + t / 33, 1, 9 + t / 33}; }), "arrived 2");
+    }
     mz::Screens one(1);
     check("one screen: no next", one.next() ? "yes" : "no", "no");
 

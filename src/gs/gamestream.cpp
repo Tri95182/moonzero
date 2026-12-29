@@ -128,7 +128,7 @@ std::optional<Identity> Identity::load(bool create, std::string &err) {
 Host::Host(Address a) : addr_(std::move(a)) {}
 
 std::string Host::pin_path() const {
-    return config_dir() + "/pins/" + host_key(addr_.host + ":" + std::to_string(addr_.port)) + ".pem";
+    return config_dir() + "/pins/" + host_key(addr_.pin.empty() ? addr_.host + ":" + std::to_string(addr_.port) : addr_.pin) + ".pem";
 }
 
 bool Host::load_pin() {

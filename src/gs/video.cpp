@@ -127,11 +127,32 @@ int Video::submit(PDECODE_UNIT du) {
         off += static_cast<size_t>(e->length);
     }
     memset(in_.data() + off, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+    units_++;
+    if (last_number_ && du->frameNumber > last_number_ + 1) lost_ += du->frameNumber - last_number_ - 1;
+    last_number_ = du->frameNumber;
+    if (du->frameHostProcessingLatency) {
+        host_tenths_ += du->frameHostProcessingLatency;
+        host_n_++;
+    }
     if (du->frameType == FRAME_TYPE_IDR) key_frames_++;
     return decode_unit(in_.data(), off);
 }
 
 int Video::decode_unit(const uint8_t *data, size_t len) {
+    if (restart_.exchange(false) && hw_) {
+        logf("hardware decoder: frames in and no picture out: starting it again");
+        hw_.reset();
+        auto hw = std::make_shared<HwDecoder>();
+        std::string err;
+        hw_errors_ = 0;
+        if (hw->open(width_, height_, err)) {
+            hw_ = std::move(hw);
+        } else {
+            logf("hardware decoding: %s; decoding in software from here", err.c_str());
+            open_software(width_, height_);
+        }
+        return DR_NEED_IDR;
+    }
     if (!hw_) return decode(data, len);
     // Up to 40 ms for the picture: well over a hardware decode, and
     // inside a frame's time at 25 fps or more.
@@ -180,6 +201,35 @@ double Video::take_latency_ms() {
     int n = lat_n_.exchange(0);
     int64_t us = lat_us_.exchange(0);
     return n > 0 ? static_cast<double>(us) / n / 1000 : 0;
+}
+
+double Video::take_host_ms() {
+    int n = host_n_.exchange(0);
+    int64_t t = host_tenths_.exchange(0);
+    return n > 0 ? static_cast<double>(t) / n / 10 : 0;
+}
+
+void Video::set_overlay(std::vector<std::string> lines) {
+    std::lock_guard<std::mutex> l(mu_);
+    if (overlay_ == lines) return;
+    overlay_ = std::move(lines);
+    present_locked();
+}
+
+// Its own box at the bottom left: the label's is at the top.
+void Video::draw_overlay() {
+    int W = screen_.width(), H = screen_.height();
+    const int scale = 2, pad = 4, line = 7 * scale + 3;
+    int bw = 0, bh = static_cast<int>(overlay_.size()) * line - 3 + pad * 2;
+    for (const auto &s : overlay_) bw = std::max(bw, font::measure(s, scale));
+    bw += pad * 2;
+    int by = std::max(0, H - bh);
+    for (int y = by; y < H; y++)
+        for (int x = 0; x < bw && x < W; x++)
+            out_[static_cast<size_t>(y) * static_cast<size_t>(W) + static_cast<size_t>(x)] = rgb(16, 18, 26);
+    for (size_t i = 0; i < overlay_.size(); i++)
+        font::draw(out_.data(), W, H, pad, by + pad + static_cast<int>(i) * line, overlay_[i], scale,
+                   rgb(255, 255, 255));
 }
 
 void Video::set_stats(const std::string &stream, const std::string &decoder) {
@@ -345,11 +395,12 @@ void Video::present_locked() {
     if (back_.empty()) return;
     Rect part;
     bool map = zoom_ && zoom_->map(now_ms(), part);
-    if (label_.empty() && !map) {
+    if (label_.empty() && !map && overlay_.empty()) {
         screen_.put(back_.data());
         return;
     }
     out_ = back_;
+    if (!overlay_.empty()) draw_overlay();
     if (map) draw_map(part);
     if (label_.empty()) {
         screen_.put(out_.data());

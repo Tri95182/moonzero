@@ -80,6 +80,8 @@ public:
     static bool begin_pan();
     // Ends panning, before a click or a key that isn't for it.
     static void end_pan();
+    // The pointer on the PC stays where it is.
+    static void set_watch_only(bool on);
     static void use(Zoom *z);
 
 private:

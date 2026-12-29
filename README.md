@@ -9,7 +9,7 @@ the PC's keyboard or mouse.
 
 It is an app on the Gh0st app SDK v1, written in Rust, with a streaming
 helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
-0.10.1, GPL-3.0-or-later, by Tri Nguyen.
+0.11.0, GPL-3.0-or-later, by Tri Nguyen.
 
 > **Status:** streams a PC's desktop from Sunshine on a real
 > CardputerZero, with the keyboard, on the panel and on HDMI. Hardware
@@ -19,7 +19,7 @@ helper in C++. It runs on M5's stock firmware and on Gh0st OS. Version
 > 0.6.0, not yet tried on the device: Sound out (speaker, HDMI, USB,
 > Bluetooth). New in 0.7.0: finding PCs on the network, PC names, and a
 > QR code for pairing from a phone. New in 0.9.0, by jose1711: zoom and
-> pan, 10 to 20 fps, and 1080p drawn in time on the panel. New in 0.10.1, not yet tried with a PC:
+> pan, 10 to 20 fps, and 1080p drawn in time on the panel. New in 0.11.0, not yet tried with a PC:
 > changing between the PC's screens. USB devices (0.3.0) and the air
 > mouse (0.2.0) are tested only on a PC.
 
@@ -53,7 +53,7 @@ To install a `.deb` you built or downloaded yourself, copy it to the
 CardputerZero, then:
 
 ```sh
-sudo apt install ./moonzero_0.10.1_arm64.deb
+sudo apt install ./moonzero_0.11.0_arm64.deb
 ```
 
 ## Build
@@ -80,7 +80,7 @@ docker run --rm --platform linux/arm64 -v "${PWD}:/app" -w /app debian:trixie sh
 On a Mac or Linux: `scripts/build-in-docker.sh`. The first run installs
 Rust and builds the SDK under arm64 emulation, which takes a while; Rust
 and the build are kept in `.build-cache/` for later runs. You get
-`moonzero_0.10.1_arm64.deb`, checked with `gh0st-app-check`.
+`moonzero_0.11.0_arm64.deb`, checked with `gh0st-app-check`.
 
 **On arm64 Debian trixie** (a Raspberry Pi, a cloud box, the device):
 
@@ -118,6 +118,13 @@ CardputerZero's own), for PCs whose announcements don't get through.
 Each one that answers is asked for its name before it's listed. To try
 it from a terminal: `/usr/share/APPLaunch/bin/moonzero-gs find`.
 
+**One PC, several addresses.** Add a PC by its address at home and by its
+Tailscale one, and once it has answered at both (at home, with Tailscale
+on), the two become one entry, with one pairing. moonzero then asks all of
+its addresses at once and takes the best that answers: this network's own
+first, then others, then Tailscale's, then names. The list shows the one in
+use, and `+1 more`.
+
 On the PC list: **5** adds a PC, **6** checks them again, **7** held
 forgets one, **8** is the menu, with Stream settings. On a PC's apps:
 **6** reloads, **7** held quits the game running on the PC.
@@ -135,6 +142,7 @@ key held down stays held, as for walking in a game:
 | Ctrl+Alt+N | Moves the picture to a TV on the HDMI port, and back |
 | Ctrl+Alt+Shift+Q | Ends the stream, from any keyboard |
 | Ctrl+Alt+S | The PC's next screen (see The PC's screens below) |
+| Ctrl+Alt+I | The stream's numbers over the picture, or not (see The numbers below) |
 | Ctrl+Alt+E | Follow the mouse to the next screen, or stop that |
 | Fn+H | Help; any key afterwards goes back to the stream |
 | **Keyboard mode** | Every key goes to the PC, held as long as you hold it |
@@ -211,6 +219,26 @@ screen than its first, the first Ctrl+Alt+S may seem to do nothing.
 
 While it follows, the pointer is sent as a place, not as a move, so switch
 it off for games that turn the view with the mouse.
+
+Some screens Sunshine can't capture: one on another graphics chip, often, as
+a laptop's own panel beside screens on its other chip. It then sends nothing.
+After 4 seconds moonzero says `NO PICTURE FROM SCREEN 2` and goes back, and
+from then on leaves that screen out. Once no other is left, it tries them
+all again. Sunshine's log on the PC says why it can't.
+
+### The numbers
+
+**Ctrl+Alt+I**, or **Show numbers** in Stream settings:
+
+```
+29/30 FPS  3.8 MBPS       frames that arrived each second, of those asked
+                          for, and the data they took
+NET 58 MS  LOST 1%        to the PC and back, and the frames lost on the way
+PC 5 MS  DECODE 12 MS     a frame's time in the PC's encoder, and here
+```
+
+A high NET or LOST is the network's doing (Wi-Fi, a VPN, a relay), a high
+DECODE this device's: a smaller Size or Frame rate helps.
 
 ### A TV, and USB keyboards, mice and gamepads
 
@@ -316,6 +344,9 @@ closes the app there, as Esc held does.
 | Air mouse | Normal | How far the pointer goes as you turn: Slow, Normal, Fast. Off leaves it out of Ctrl+Alt+Space |
 | PC screens | 2 | How many screens the PC has, for Ctrl+Alt+S and Ctrl+Alt+E |
 | Screen 1 is | Leftmost | Where the first of them stands, for Ctrl+Alt+E |
+| Show numbers | Off | Frames a second, delay and lost frames over the picture. Ctrl+Alt+I switches in a stream |
+| Watch only | Off | No key, mouse or gamepad reaches the PC. moonzero's own shortcuts work from the CardputerZero's keys |
+| Quit the game on Esc | Off | Leaving a stream also quits what runs on the PC, unsaved work and all. Not when the connection is lost or you go to another app |
 
 ## What moonzero keeps, and sends
 
@@ -330,7 +361,7 @@ closes the app there, as Esc held does.
 - All of it is readable only by you (mode 0600 in 0700 folders). The
   settings are in `~/.config/cardputerzero/config.json`, under `moonzero`.
 
-## Limits of 0.10.1
+## Limits of 0.11.0
 
 - No HEVC, AV1 or HDR. Finding PCs looks on IPv4 networks only (a PC's
   IPv6 address can still be typed).
